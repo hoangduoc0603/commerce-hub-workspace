@@ -20,20 +20,21 @@ public class AccountService {
         this.ids = ids;
     }
 
-    // JIT provisioning: Account của sub này có rồi thì trả, chưa có thì tạo.
-    // @Transactional của Spring (không phải jakarta.transaction): Spring cũng nhận bản jakarta, nhưng chỉ bản Spring có
-    // readOnly, isolation, timeout, propagation đặt tên; ticket 03 (hook RLS) dựa trên transaction của Spring.
-    // Tìm và lưu trên cùng một connection, trong một transaction. KHÔNG chống được hai request đồng thời: cả hai cùng
-    // thấy "chưa có" rồi cùng INSERT (READ COMMITTED). Bước 6 đo và sửa.
+    // JIT provisioning (F1.1a): Account của sub này có rồi thì trả, chưa có thì tạo.
+    // Đường thường gặp (đã có Account) chỉ một SELECT. Đường lần đầu: chèn có điều kiện rồi đọc lại.
+    // An toàn khi đồng thời (MeConcurrencyTests): request thua cuộc chờ ở INSERT ... ON CONFLICT tới khi request thắng
+    // commit, rồi SELECT lần hai thấy dòng đó (READ COMMITTED: mỗi câu lệnh một snapshot mới), nên mọi request trả cùng
+    // Account. DỰA VÀO READ COMMITTED (mặc định của PostgreSQL): ở REPEATABLE READ, SELECT lần hai dùng snapshot đầu
+    // transaction, không thấy dòng của request khác.
+    // @Transactional của Spring (không phải jakarta.transaction): chỉ bản Spring có readOnly, isolation, timeout,
+    // propagation đặt tên; ticket 03 (hook RLS) dựa trên transaction của Spring. @Modifying cần transaction.
     @Transactional
     public Account me(String subject, String email) {
-        return accounts.findBySubject(subject)
-                .orElseGet(() -> accounts.save(
-                        new Account(
-                                ids.next(),
-                                subject,
-                                email
-                        ))
-                );
+        return accounts.findBySubject(subject).orElseGet(() -> {
+            accounts.insertIfAbsent(new Account(ids.next(), subject, email));
+            // orElseThrow: sau khi chèn có điều kiện, dòng chắc chắn tồn tại (của mình hoặc của request thắng cuộc).
+            // Không có nghĩa là bug, nên để ném và thành 500 có traceId.
+            return accounts.findBySubject(subject).orElseThrow();
+        });
     }
 }
