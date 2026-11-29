@@ -1,0 +1,44 @@
+# Profile migrate (G1-02 bước 7, chép từ hello G0-26): chạy Flyway rồi thoát. Job PreSync (ticket 06) chạy chính image
+# này với SPRING_PROFILES_ACTIVE=migrate và SPRING_FLYWAY_URL/USER/PASSWORD (workspace_migrator, nối thẳng pg-main-rw).
+# Chuẩn: docs/standards/db-migration.md, mục "Chạy migration ở đâu".
+#
+# Thoát thế nào: không web server thì không còn thread non-daemon nào giữ JVM. Flyway chạy trong lúc khởi động
+# context; run() xong thì main kết thúc, JVM thoát mã 0. Flyway lỗi thì run() ném exception, JVM thoát mã 1 và Job
+# Failed. Đo 2026-11-30 (jar, PostgreSQL 18.7): lần đầu exit 0 sau ~2,5 s; chạy lại "up to date" exit 0; sai mật khẩu exit 1.
+# Thêm Kafka listener hay scheduler (ticket 07) thì phải tắt chúng trong profile này: chúng tạo thread non-daemon, JVM
+# không thoát, Job treo tới activeDeadlineSeconds.
+spring:
+  main:
+    # Không Tomcat, không cổng 8080/8081.
+    web-application-type: none
+  flyway:
+    # Đè enabled: false của application.yaml.
+    enabled: true
+  # Bean của runtime (EntityManagerFactory, repository) vẫn được tạo, nên DataSource phải có URL. Trỏ về chính kết nối
+  # của Flyway để Job chỉ cần một bộ credential. Pool Hikari chỉ mở ở lần getConnection() đầu; khối jpa bên dưới bảo
+  # đảm không ai gọi (MigrateProfileTests kiểm).
+  datasource:
+    url: ${spring.flyway.url}
+    username: ${spring.flyway.user}
+    password: ${spring.flyway.password}
+  # Riêng service JPA: mặc định Hibernate mượn một connection lúc tạo EntityManagerFactory (đọc metadata để chọn
+  # Dialect, rồi validate). Ở profile này connection đó là của workspace_migrator (CONNECTION LIMIT 2): pool mở và
+  # Hikari lấp tới minimumIdle (10) ở nền, chiếm chỗ của Flyway. hello gặp đúng cơ chế này trên lab (G0-30, "too many
+  # connections for role"). Đo 2026-11-30: chép nguyên profile của hello thì HikariPool-1 mở sau Flyway.
+  jpa:
+    hibernate:
+      # validate cần connection. Bỏ ở đây là an toàn: pod runtime vẫn validate lúc khởi động (application.yaml), lệch
+      # schema thì pod không Ready, bản cũ vẫn chạy.
+      ddl-auto: none
+    properties:
+      hibernate:
+        boot:
+          # Không đọc DatabaseMetaData lúc khởi động, nên không mượn connection.
+          allow_jdbc_metadata_access: false
+      # Thay cho metadata: Hibernate tự chọn PostgreSQLDialect. Thiếu thì "Unable to determine Dialect without JDBC
+      # metadata". Không ghi hibernate.dialect: Hibernate 7 cảnh báo HHH90000025 (không cần chỉ định PostgreSQLDialect).
+      # Major version theo pg-main (18.7); chỉ ảnh hưởng profile này, vì EntityManagerFactory ở đây không chạy truy vấn nào.
+      jakarta:
+        persistence:
+          database-product-name: PostgreSQL
+          database-major-version: 18
