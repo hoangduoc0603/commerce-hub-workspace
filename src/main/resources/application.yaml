@@ -16,6 +16,29 @@ spring:
           # Mặc định của Boot đã là RS256; ghi rõ để thấy danh sách thuật toán được phép (chặn HS256, none).
           jws-algorithms: RS256
 
+  # Migration. Chuẩn: docs/standards/db-migration.md (repo docs). Chép từ hello (G0-26), đổi role.
+  flyway:
+    # Runtime KHÔNG migrate: pod chỉ cầm workspace_app (không có quyền DDL). Chỉ profile migrate (Job PreSync, bước 7)
+    # và test bật. Mặc định tắt: quên cấu hình thì không có gì xảy ra, thay vì Flyway thử migrate bằng workspace_app.
+    enabled: false
+    # Mặc định false: file đặt sai tên bị bỏ qua mà không báo. Bật để sai tên là lỗi.
+    validate-migration-naming: true
+    # Mặc định false: gõ sai thư mục thì Flyway không chạy gì mà vẫn báo thành công.
+    fail-on-missing-locations: true
+    postgresql:
+      # Advisory lock cấp session thay cho lock trong transaction (lock trong transaction lỗi với CREATE INDEX
+      # CONCURRENTLY). Lock cấp session là lý do Flyway nối thẳng PostgreSQL, không qua PgBouncer.
+      transactional-lock: false
+    # Chạy trên mỗi kết nối Flyway mở, trước mọi migration. Boot nối thành MỘT chuỗi SQL: mỗi câu tự kết thúc bằng ";".
+    # Flyway 12.11 (BOM Boot 4.2.0) log "initSql is deprecated ... use 'afterConnect' callback": vẫn chạy đúng
+    # (MigrationPrivilegeTests xanh = SET ROLE chạy trước khi tạo flyway_schema_history). Đổi sang callback phải đo lại
+    # thứ tự đó, làm cùng hello.
+    init-sqls:
+      # Chờ khóa tối đa 5 s rồi lỗi, thay vì chờ mãi và chặn mọi truy vấn xếp hàng phía sau.
+      - SET lock_timeout = '5s';
+      # Object mới (kể cả flyway_schema_history) thuộc workspace_owner (NOLOGIN), không thuộc workspace_migrator.
+      - SET ROLE workspace_owner;
+
   # Problem Details luôn tiếng Anh (rest-api.md): bỏ qua Accept-Language, không thì Hibernate Validator dịch
   # message theo ngôn ngữ của client.
   web:
