@@ -1,6 +1,7 @@
 package io.github.hoangduoc0603.commercehub.workspace.domain;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -48,7 +49,17 @@ public class Account {
     public Account(UUID id, String subject, String email) {
         this.id = id;
         this.subject = subject;
-        this.email = email;
+        // BR-01: chuẩn hóa ngay khi tạo, nên không tồn tại Account nào mang email chưa chuẩn hóa. Hibernate đọc từ DB
+        // qua constructor không tham số và gán thẳng field, nên giá trị đã lưu không bị chuẩn hóa lại.
+        this.email = normalizeEmail(email);
+    }
+
+    // BR-01: email so sánh không phân biệt hoa thường và bỏ khoảng trắng hai đầu.
+    // strip(): bỏ mọi khoảng trắng Unicode (kể cả U+00A0 khi dán email), trim() chỉ bỏ ký tự <= U+0020.
+    // Locale.ROOT: kết quả không phụ thuộc locale của JVM (locale tr đổi "I" thành "ı" không chấm).
+    // Một nơi duy nhất chuẩn hóa: migration cố ý không có CHECK (lower() của PostgreSQL theo collation có thể lệch).
+    private static String normalizeEmail(String email) {
+        return email.strip().toLowerCase(Locale.ROOT);
     }
 
     public UUID getId() {

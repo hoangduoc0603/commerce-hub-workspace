@@ -47,12 +47,12 @@ class JwtAuthenticationTests {
     @Test
     void BR04_validTokenPassesSecurity() {
         // Token đi qua JwtDecoder thật của Boot: tải JWKS, chọn khóa theo kid, kiểm chữ ký, rồi iss, aud, exp, nbf, typ.
-        // Chưa có controller (bước 5 mới có GET /v1/me): lọt qua Security thì ra 404. Hàng rào hỏng theo chiều ngược
-        // lại (chặn cả token tốt) thì test đỏ với 401.
+        // Token của người dùng có claim email như Keycloak phát: tới được MeController và nhận 200.
         MvcTestResult result = mvc.get().uri("/v1/me")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwts.valid())
+                .header(HttpHeaders.AUTHORIZATION,
+                        "Bearer " + jwts.sign(jwts.validClaims().claim("email", "an@shop.vn").build()))
                 .exchange();
-        assertThat(result).hasStatus(HttpStatus.NOT_FOUND);
+        assertThat(result).hasStatus(HttpStatus.OK);
     }
 
     @Test
@@ -135,7 +135,8 @@ class JwtAuthenticationTests {
     @ParameterizedTest
     @MethodSource("badTokens")
     void BR04_badTokenIsUnauthorized(Function<TestJwts, String> token) {
-        // Chưa có controller: token lọt qua Security thì ra 404, nên khi hàng rào hỏng test đỏ với "expected 401 but was 404".
+        // Token lọt qua Security thì tới MeController; validClaims() không có email nên ra 403. Hàng rào hỏng thì test
+        // đỏ với "expected 401 but was 403".
         MvcTestResult result = mvc.get().uri("/v1/me")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token.apply(jwts))
                 .exchange();

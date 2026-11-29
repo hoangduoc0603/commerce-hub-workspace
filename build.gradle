@@ -30,6 +30,11 @@ dependencies {
     // application.yaml (metric đi đường Prometheus, observability.md).
     implementation 'org.springframework.boot:spring-boot-starter-opentelemetry'
     implementation 'org.flywaydb:flyway-database-postgresql'
+
+    // UUIDv7 (ADR-0009, chép từ hello G0-26). Không có trong BOM của Boot 4.2.0, nên ghi version; Dependabot nâng
+    // được vì version nằm ngay trong build.gradle.
+    implementation 'com.fasterxml.uuid:java-uuid-generator:5.2.0'
+
     runtimeOnly 'org.postgresql:postgresql'
     testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
