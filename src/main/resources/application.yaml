@@ -50,6 +50,26 @@ spring:
     virtual:
       enabled: true
 
+  # JPA/Hibernate (ADR-0012: ba điều bắt buộc với service JPA; JpaSettingsTests canh).
+  jpa:
+    # Tắt Open Session in View (mặc định true, Boot chỉ cảnh báo). Bật thì EntityManager và connection sống tới khi
+    # ghi xong response; truy vấn lazy lúc Jackson ghi JSON chạy ngoài transaction, tức ngoài set_config của RLS
+    # (ticket 03), và giữ connection của pool workspace_app (10) suốt request.
+    open-in-view: false
+    hibernate:
+      # Flyway sở hữu schema (ADR-0020); runtime cũng không có quyền DDL. validate: lúc khởi động so entity với
+      # bảng, cột, kiểu; lệch thì context không lên (pod không Ready, bản cũ vẫn chạy). Mặc định với PostgreSQL là
+      # none: lệch chỉ lộ ra ở truy vấn đầu tiên. Không kiểm NOT NULL, UNIQUE, CHECK, index.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        cache:
+          # Ghi tường minh dù hiện chưa có provider cache trên classpath: cache cấp SessionFactory dùng chung mọi
+          # Workspace, cache hit không chạy SQL nên RLS không chạy (ADR-0012, N11). Ai thêm provider sau này thì cache
+          # vẫn tắt cho tới khi sửa dòng này, kèm lý do.
+          use_second_level_cache: false
+          use_query_cache: false
+
 management:
   tracing:
     sampling:
