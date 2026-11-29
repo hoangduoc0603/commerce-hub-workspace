@@ -25,6 +25,10 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    // Micrometer Tracing + bridge OTel (chép từ hello, G0-28): ApiExceptionHandler cần bean Tracer để gắn traceId vào
+    // mọi Problem Details. Gửi span tới Collector bật ở bước 8. Kéo theo micrometer-registry-otlp: tắt trong
+    // application.yaml (metric đi đường Prometheus, observability.md).
+    implementation 'org.springframework.boot:spring-boot-starter-opentelemetry'
     implementation 'org.flywaydb:flyway-database-postgresql'
     runtimeOnly 'org.postgresql:postgresql'
     testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'

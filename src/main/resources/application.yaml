@@ -1,3 +1,54 @@
 spring:
   application:
     name: workspace
+
+  # Resource server (chép từ hello, G0-29). Chuẩn: docs/standards/keycloak.md mục "Resource server" (repo docs).
+  # issuer-uri và jwk-set-uri KHÔNG đặt ở đây: địa chỉ Keycloak đổi theo môi trường (lab: env trong values gitops,
+  # ticket 06; test: src/test/resources/config/application.yaml). Thiếu cả hai thì không có bean JwtDecoder và
+  # SecurityConfig lỗi lúc khởi động: thà không chạy còn hơn chạy với địa chỉ sai.
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Token phải có commerce-hub-api trong aud. Thiếu dòng này thì token Keycloak phát cho client khác cùng
+          # realm (aud: account) vẫn lọt qua, vì cùng khóa ký và cùng iss (đã thấy ở test đỏ G1-02 bước 2: 404 thay vì 401).
+          audiences: commerce-hub-api
+          # Mặc định của Boot đã là RS256; ghi rõ để thấy danh sách thuật toán được phép (chặn HS256, none).
+          jws-algorithms: RS256
+
+  # Problem Details luôn tiếng Anh (rest-api.md): bỏ qua Accept-Language, không thì Hibernate Validator dịch
+  # message theo ngôn ngữ của client.
+  web:
+    locale: en
+    locale-resolver: fixed
+
+  # Tomcat xử lý mỗi request trên một virtual thread (VirtualThreadTests canh).
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  tracing:
+    sampling:
+      # 100% (observability.md, N12): Problem Details luôn trả traceId, nên mọi trace phải có trên Tempo.
+      # Mặc định của Boot là 0.1. Chi phí đo ở docs/experiments/2026-11-g0-30-tracing-cost.md.
+      probability: 1.0
+  otlp:
+    metrics:
+      export:
+        # Starter OTel kéo theo OtlpMeterRegistry, đẩy metric tới localhost:4318 mỗi phút và log lỗi kết nối.
+        # Metric đi đường Prometheus scrape (bước 8), nên tắt hẳn.
+        enabled: false
+  server:
+    # Cổng quản trị tách khỏi 8080: SecurityConfig mở mọi endpoint Actuator ở cổng này, và cổng này không có HTTPRoute.
+    port: 8081
+  endpoint:
+    health:
+      probes:
+        # /livez, /readyz ở cổng chính cho kubelet (zero-downtime.md); SecurityConfig cho qua không token.
+        add-additional-paths: true
+  endpoints:
+    web:
+      exposure:
+        # Chỉ health. Bước 8 thêm prometheus cùng registry. KHÔNG dùng "*": heapdump, env sẽ mở cho mọi pod trong cụm.
+        include: health
