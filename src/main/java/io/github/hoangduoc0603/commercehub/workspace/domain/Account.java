@@ -8,12 +8,9 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.Generated;
 
 // Danh tính đăng nhập của một người (GLOSSARY), bảng account toàn cục (F1.1a). Annotation jakarta.persistence nằm
 // trong domain theo quy ước ADR-0012, để khỏi nhân đôi class; Spring và adapter vẫn không được import ở đây.
-// @Generated là annotation của Hibernate: lệch nhỏ khỏi "chỉ jakarta.persistence", vì JPA không có cách chuẩn để đọc
-// lại giá trị DB sinh.
 // Không final, không record: Hibernate cần tạo object bằng constructor không tham số rồi gán field, và có thể sinh
 // lớp con làm proxy.
 @Entity
@@ -22,7 +19,8 @@ import org.hibernate.annotations.Generated;
 public class Account {
 
     // Khóa đại diện, UUIDv7 do service sinh (ADR-0009) và gán TRƯỚC khi lưu: không @GeneratedValue.
-    // Hệ quả: Spring Data coi entity có id là "không mới", save() chạy merge (SELECT rồi INSERT). Bước 6 thay đường ghi.
+    // Không ghi bằng save(): entity có id bị coi là "không mới" nên save() chạy merge. Đường ghi duy nhất là
+    // AccountRepository.insertIfAbsent (native query).
     @Id
     private UUID id;
 
@@ -35,10 +33,10 @@ public class Account {
     @Column(nullable = false)
     private String email;
 
-    // DEFAULT now() trong DB. insertable/updatable = false: Hibernate không gửi cột này; @Generated: sau INSERT đọc lại
-    // bằng RETURNING created_at (Hibernate 7 trên PostgreSQL), nên object vừa lưu đã có giá trị. Field createdAt ứng với
-    // cột created_at nhờ naming strategy snake_case của Boot.
-    @Generated
+    // DEFAULT now() trong DB; INSERT native không gửi cột này. insertable/updatable = false: Hibernate cũng không bao giờ
+    // ghi. Không cần @Generated của Hibernate: object trả ra luôn đọc từ DB bằng SELECT sau INSERT; riêng object vừa
+    // new (chưa đọc lại) có createdAt là null. Field createdAt ứng với cột created_at nhờ naming strategy snake_case của
+    // Boot.
     @Column(nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
 
@@ -55,7 +53,9 @@ public class Account {
     }
 
     // BR-01: email so sánh không phân biệt hoa thường và bỏ khoảng trắng hai đầu.
-    // strip(): bỏ mọi khoảng trắng Unicode (kể cả U+00A0 khi dán email), trim() chỉ bỏ ký tự <= U+0020.
+    // strip(): bỏ ký tự mà Character.isWhitespace coi là khoảng trắng, gồm cả khoảng trắng Unicode như U+3000; trim()
+    // chỉ bỏ ký tự <= U+0020. strip() KHÔNG bỏ khoảng trắng không ngắt dòng (U+00A0, U+2007, U+202F). Chấp nhận: Keycloak
+    // giữ tính duy nhất của email (quyết định G1-02) và G1 không so sánh cột này.
     // Locale.ROOT: kết quả không phụ thuộc locale của JVM (locale tr đổi "I" thành "ı" không chấm).
     // Một nơi duy nhất chuẩn hóa: migration cố ý không có CHECK (lower() của PostgreSQL theo collation có thể lệch).
     private static String normalizeEmail(String email) {

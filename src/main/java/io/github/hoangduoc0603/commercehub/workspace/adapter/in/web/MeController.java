@@ -31,23 +31,28 @@ public class MeController {
     // kiểm chữ ký, iss, aud, exp. Danh tính chỉ lấy từ đây, không từ header hay body.
     @GetMapping("/v1/me")
     MeResponse me(@AuthenticationPrincipal Jwt jwt) {
+        // Các validator của Boot (iss, aud, exp, nbf) không bắt buộc sub. Thiếu sub thì không biết Account của ai; không chặn
+        // ở đây thì INSERT chạm NOT NULL của account.subject và thành 500. Token Keycloak có sub (ADR-0008), nên tới đây
+        // là client cấu hình sai: 403 cùng lý do với thiếu email bên dưới.
+        String subject = jwt.getSubject();
+        if (subject == null || subject.isBlank()) {
+            throw forbidden("Token has no sub claim");
+        }
         String email = jwt.getClaimAsString("email");
         // Token người dùng Keycloak luôn có email (ADR-0008); token service account thì không. 403, không 401: token hợp
         // lệ, gửi token khác cũng vô ích. Không 400: request không sai. Quyết định của kênh HTTP nên ném ở adapter web.
         if (email == null || email.isBlank()) {
-            throw new ErrorResponseException(
-                    HttpStatus.FORBIDDEN,
-                    ProblemDetail.forStatusAndDetail(
-                            HttpStatus.FORBIDDEN,
-                            "Token has no email claim"
-                    ),
-                    null
-                );
+            throw forbidden("Token has no email claim");
         }
 
-        return MeResponse.from(accounts.me(jwt.getSubject(), email));
+        return MeResponse.from(accounts.me(subject, email));
     }
 
+    // ErrorResponseException đi qua ApiExceptionHandler nên body có traceId như mọi lỗi khác. null: không có exception gốc.
+    private static ErrorResponseException forbidden(String detail) {
+        return new ErrorResponseException(HttpStatus.FORBIDDEN,
+                ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, detail), null);
+    }
 
     // DTO lồng trong controller: chỉ lớp web dùng. Tên field là tên trong JSON, đổi là đổi API.
     // Chỉ id và email (tiêu chí nghiệm thu); thêm field sau là tương thích ngược, bớt field thì không.

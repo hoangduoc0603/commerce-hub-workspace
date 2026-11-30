@@ -50,6 +50,12 @@ spring:
     virtual:
       enabled: true
 
+  # Graceful shutdown (zero-downtime.md): mỗi phase chờ tối đa 20 s, mặc định của Boot là 30 s. Tổng thời gian dừng phải
+  # nằm trong terminationGracePeriodSeconds (60) sau preStop (10), chừa chỗ cho phase của Kafka listener
+  # (ShutdownSettingsTests kiểm giá trị).
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
   # JPA/Hibernate (ADR-0012: ba điều bắt buộc với service JPA; JpaSettingsTests canh).
   jpa:
     # Tắt Open Session in View (mặc định true, Boot chỉ cảnh báo). Bật thì EntityManager và connection sống tới khi

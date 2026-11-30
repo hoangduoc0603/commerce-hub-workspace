@@ -28,9 +28,14 @@ class MigrateProfileTests {
 
             // Khởi động app như Job sẽ làm: profile migrate, chỉ truyền spring.flyway.* (Job ở ticket 06 truyền qua env
             // SPRING_FLYWAY_URL/USER/PASSWORD). Tham số dòng lệnh đè mọi file cấu hình.
+            // config.location=classpath:/ bỏ qua src/test/resources/config/application.yaml: file đó đã bật Flyway, nên để
+            // lại thì test vẫn xanh khi profile migrate quên enabled: true. Vì vậy phải truyền địa chỉ JWT giả ở đây.
             try (ConfigurableApplicationContext context = new SpringApplicationBuilder(WorkspaceApplication.class)
                     .profiles("migrate")
-                    .run("--spring.flyway.url=" + postgres.getJdbcUrl(),
+                    .run("--spring.config.location=classpath:/",
+                         "--spring.security.oauth2.resourceserver.jwt.issuer-uri=https://auth.test/realms/commerce-hub",
+                         "--spring.security.oauth2.resourceserver.jwt.jwk-set-uri=https://auth.test/realms/commerce-hub/protocol/openid-connect/certs",
+                         "--spring.flyway.url=" + postgres.getJdbcUrl(),
                          "--spring.flyway.user=workspace_migrator",
                          "--spring.flyway.password=" + TestcontainersConfiguration.MIGRATOR_PASSWORD)) {
                 // Có web server thì context là WebServerApplicationContext. Không phải nghĩa là không mở cổng nào,

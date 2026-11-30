@@ -144,6 +144,19 @@ class JwtAuthenticationTests {
         assertThat(result).hasHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"invalid_token\"");
     }
 
+    // Chữ ký, iss, aud, exp đều đúng nhưng không có sub: các validator của Boot không bắt buộc sub, nên token qua được
+    // Security. Có email để chắc chắn bị từ chối vì thiếu sub, không phải vì thiếu email. Không chặn thì INSERT chạm
+    // NOT NULL của account.subject và thành 500.
+    @Test
+    void F1_1a_signedTokenWithoutSubjectIsForbidden() {
+        MvcTestResult result = mvc.get().uri("/v1/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwts.sign(
+                        jwts.validClaims().subject(null).claim("email", "an@shop.vn").build()))
+                .exchange();
+        ProblemDetailsTests.assertGenericProblem(result, HttpStatus.FORBIDDEN);
+        assertThat(result).bodyJson().extractingPath("$.detail").isEqualTo("Token has no sub claim");
+    }
+
     // Cùng dạng với assertGenericProblem của ProblemDetailsTests (rest-api.md mục Test): JsonPath trên đúng tên field.
     private static void assertUnauthorizedProblem(MvcTestResult result) {
         assertThat(result)

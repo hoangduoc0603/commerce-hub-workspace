@@ -44,7 +44,10 @@ class UnexpectedErrorTests {
         assertThat(result)
                 .hasStatus(HttpStatus.INTERNAL_SERVER_ERROR)
                 .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+        // Vắng type nghĩa là about:blank (RFC 9457 §4.2.1).
+        assertThat(result).bodyJson().doesNotHavePath("$.type");
         assertThat(result).bodyJson().extractingPath("$.title").isEqualTo("Internal Server Error");
+        assertThat(result).bodyJson().extractingPath("$.status").isEqualTo(500);
         // detail cố định: message của exception lạ có thể chứa secret, SQL, PII (RFC 9457 §3.1.4, N11).
         assertThat(result).bodyJson().extractingPath("$.detail").isEqualTo("Unexpected error");
         assertThat(result).bodyText().doesNotContain("s3cr3t").doesNotContain("IllegalStateException");
