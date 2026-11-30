@@ -66,9 +66,6 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
-tasks.named('jar') {
-    enabled = false
-}
 // Tắt plain jar (workspace-…-plain.jar) mà Boot plugin sinh cạnh fat jar (chép từ hello). Có hai jar thì
 // `COPY build/libs/*.jar application.jar` KHÔNG báo lỗi mà chép đè: image đúng hay sai phụ thuộc thứ tự tên file.
 tasks.named('jar') {
