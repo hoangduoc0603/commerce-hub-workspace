@@ -70,7 +70,31 @@ spring:
           use_second_level_cache: false
           use_query_cache: false
 
+  datasource:
+    hikari:
+      # Tên pool cố định, KHÔNG chỉ để đẹp: với tên tự sinh HikariPool-N, datasource-micrometer gọi getConnection() lúc
+      # khởi động để tìm tên, nên pool mở sớm. Ở profile migrate, pool chiếm CONNECTION LIMIT 2 của workspace_migrator và
+      # Flyway lỗi "too many connections for role" (tái hiện được bằng MigrateProfileTests khi bỏ dòng này).
+      # Cũng là nhãn pool của hikaricp_* và jdbc.datasource.name: ổn định qua mỗi lần khởi động.
+      pool-name: workspace
+
+logging:
+  structured:
+    format:
+      # JSON ECS, mỗi log một dòng (observability.md). Collector parse dòng JSON, lấy traceId/spanId (MDC, phẳng ở gốc)
+      # làm trường trace; stack trace nằm trong cùng dòng nên không bị cắt. Đọc ở máy bằng jq.
+      console: ecs
+
 management:
+  opentelemetry:
+    # Danh tính của mọi span. Chỉ hai khóa giống nhau ở mọi môi trường; service.version và deployment.environment.name
+    # do chart và values đặt (ticket 06). Giá trị ở đây thắng OTEL_RESOURCE_ATTRIBUTES cùng khóa.
+    resource-attributes:
+      # Phải trùng service_name mà Collector suy cho log, để từ trace mở được log và ngược lại.
+      service.name: ${spring.application.name}
+      # Thiếu thì Collector điền tên namespace K8s ("workspace"), không phải tên hệ thống.
+      service.namespace: commerce-hub
+
   tracing:
     sampling:
       # 100% (observability.md, N12): Problem Details luôn trả traceId, nên mọi trace phải có trên Tempo.
@@ -80,7 +104,7 @@ management:
     metrics:
       export:
         # Starter OTel kéo theo OtlpMeterRegistry, đẩy metric tới localhost:4318 mỗi phút và log lỗi kết nối.
-        # Metric đi đường Prometheus scrape (bước 8), nên tắt hẳn.
+        # Metric đi đường Prometheus scrape (/actuator/prometheus), nên tắt hẳn.
         enabled: false
   server:
     # Cổng quản trị tách khỏi 8080: SecurityConfig mở mọi endpoint Actuator ở cổng này, và cổng này không có HTTPRoute.
@@ -93,5 +117,27 @@ management:
   endpoints:
     web:
       exposure:
-        # Chỉ health. Bước 8 thêm prometheus cùng registry. KHÔNG dùng "*": heapdump, env sẽ mở cho mọi pod trong cụm.
-        include: health
+        # health cho probe, prometheus cho ServiceMonitor. Cổng 8081 không bắt token: KHÔNG dùng "*", vì heapdump, env
+        # sẽ mở cho mọi pod trong cụm, mà heap chứa mật khẩu DB và token.
+        include: health,prometheus
+
+  metrics:
+    distribution:
+      percentiles-histogram:
+        # Publish bucket để tính p99 bằng histogram_quantile, gộp được giữa các pod.
+        http.server.requests: true
+        # Khóa khớp theo TIỀN TỐ: dòng trên cũng bật bucket cho http.server.requests.active (request đang chạy), tốn
+        # series mà không panel nào dùng. Khóa cụ thể hơn thắng.
+        http.server.requests.active: false
+
+# Span JDBC (datasource-micrometer). Chuẩn: docs/standards/observability.md (repo docs).
+jdbc:
+  # connection: thời gian mượn và giữ connection (thấy được pool hay PgBouncer cạn); query: câu SQL.
+  # Bỏ fetch (result-set): mỗi câu thêm một span mà không thêm thông tin.
+  includes: connection, query
+  opentelemetry:
+    metrics:
+      # Histogram theo từng câu SQL và cổng nguồn: cardinality tăng theo số câu SQL. Đã có jdbc_query_seconds và
+      # hikaricp_*. Span semconv vẫn bật.
+      enabled: false
+  # KHÔNG bật jdbc.datasource-proxy.include-parameter-values: giá trị tham số (email, sub) sẽ nằm trong span trên Tempo.
