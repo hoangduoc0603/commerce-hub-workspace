@@ -1,6 +1,7 @@
 package io.github.hoangduoc0603.commercehub.workspace.adapter.in.web;
 
 import io.github.hoangduoc0603.commercehub.workspace.application.AccountService;
+import io.github.hoangduoc0603.commercehub.workspace.application.CurrentWorkspace;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Account;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -45,7 +46,9 @@ public class MeController {
             throw forbidden("Token has no email claim");
         }
 
-        return MeResponse.from(accounts.me(subject, email));
+        // Account là bảng toàn cục: khai báo "không thuộc Workspace", nếu không hook từ chối mở transaction. Phải bọc ở
+        // đây, ngoài accounts.me(): method đó là @Transactional nên transaction mở trước khi vào thân method.
+        return MeResponse.from(CurrentWorkspace.callOutside(() -> accounts.me(subject, email)));
     }
 
     // ErrorResponseException đi qua ApiExceptionHandler nên body có traceId như mọi lỗi khác. null: không có exception gốc.
