@@ -2,10 +2,15 @@ package io.github.hoangduoc0603.commercehub.workspace.adapter.out.persistence;
 
 import io.github.hoangduoc0603.commercehub.workspace.application.CurrentWorkspace;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionExecution;
 import org.springframework.transaction.TransactionExecutionListener;
+import org.springframework.transaction.TransactionStatus;
 
 import java.util.UUID;
 
@@ -18,10 +23,16 @@ import java.util.UUID;
 // Workspace giữa transaction.
 @Component
 class WorkspaceTransactionListener implements TransactionExecutionListener {
-    private final JdbcClient jdbc;
+    private static final Logger log = LoggerFactory.getLogger(WorkspaceTransactionListener.class);
 
-    WorkspaceTransactionListener(JdbcClient jdbc) {
+    private final JdbcClient jdbc;
+    // ObjectProvider: chỉ lấy transaction manager khi cần. Nhận thẳng PlatformTransactionManager thì thành vòng: Boot cần
+    // hook này để tạo transaction manager, còn hook lại cần transaction manager.
+    private final ObjectProvider<PlatformTransactionManager> transactionManager;
+
+    WorkspaceTransactionListener(JdbcClient jdbc, ObjectProvider<PlatformTransactionManager> transactionManager) {
         this.jdbc = jdbc;
+        this.transactionManager = transactionManager;
     }
 
     // Chạy TRƯỚC khi mượn connection. Chưa khai báo thì ném exception ở đây: chưa có gì phải dọn.
@@ -36,8 +47,31 @@ class WorkspaceTransactionListener implements TransactionExecutionListener {
     // callOutside thì không đặt gì: app.workspace_id là NULL hoặc '', bảng có RLS trả 0 dòng.
     @Override
     public void afterBegin(TransactionExecution transaction, @Nullable Throwable beginFailure) {
-        if (beginFailure == null) {
+        if (beginFailure != null) {
+            return;
+        }
+        try {
             CurrentWorkspace.declared().ifPresent(this::setWorkspace);
+        } catch (RuntimeException | Error ex) {
+            // Ghi log tại đây: khi có transaction ngoài (REQUIRES_NEW) hoặc method SUPPORTS bên ngoài, Spring khôi phục
+            // phần bên ngoài thêm lần nữa, và lỗi của lần đó thay ex. Không có dòng này thì có thể mất lỗi gốc.
+            log.error("Could not set Workspace, rolling back the new transaction", ex);
+            rollback(transaction, ex);
+            // Phải ném lại, không nuốt lỗi: transaction chưa có Workspace thì code nghiệp vụ không được chạy.
+            throw ex;
+        }
+    }
+
+    // Tự dọn, vì Spring không rollback khi afterBegin ném exception: không trả connection, không gỡ transaction khỏi luồng.
+    // rollback() của transaction manager làm cả hai việc, kể cả khi lệnh ROLLBACK lỗi (mất kết nối).
+    // Ép kiểu an toàn: với PlatformTransactionManager, TransactionExecution luôn là TransactionStatus (Javadoc của
+    // TransactionExecutionListener).
+    private void rollback(TransactionExecution transaction, Throwable cause) {
+        try {
+            transactionManager.getObject().rollback((TransactionStatus) transaction);
+        } catch (RuntimeException | Error rollbackFailure) {
+            // Giữ lỗi gốc; lỗi rollback chỉ đính kèm.
+            cause.addSuppressed(rollbackFailure);
         }
     }
 
