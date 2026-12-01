@@ -138,6 +138,62 @@ class RlsCatalogTests {
                 .isFalse();
     }
 
+    @Test
+    void N11_catalogSecurityDefinerFunctionsAreExactlyTheAllowedLookups() {
+        // prosecdef: hàm SECURITY DEFINER. Quét mọi schema trừ schema hệ thống, bất kể hàm thuộc role nào.
+        // regprocedure in tên kèm kiểu tham số. proconfig là các mệnh đề SET của hàm; hàm không có SET nào thì là NULL.
+        // 'public' ở đây là giả role PUBLIC, không phải schema public.
+        List<LookupFunction> actual = jdbc.sql("""
+                select p.oid::regprocedure::text                                 as signature,
+                       pg_get_function_result(p.oid)                             as result,
+                       pg_get_userbyid(p.proowner)                               as owner,
+                       array_to_string(p.proconfig, '; ')                        as settings,
+                       has_function_privilege('public', p.oid, 'EXECUTE')        as public_can_execute,
+                       has_function_privilege('workspace_app', p.oid, 'EXECUTE') as app_can_execute
+                from pg_proc p
+                join pg_namespace n on n.oid = p.pronamespace
+                where p.prosecdef
+                  and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'""").query(LookupFunction.class).list();
+
+        // Mỗi hàm là một đường đọc xuyên qua RLS. Thêm dòng vào đây là quyết định về bảo mật: hàm chỉ được trả ID hoặc
+        // số đếm (ADR-0010). Test kiểm kiểu trả về, còn nội dung trả về phải xem khi review.
+        assertThat(actual).containsExactlyInAnyOrder(
+                lookup("lookup_workspace_ids(uuid)", "SETOF uuid"),
+                lookup("lookup_owned_workspace_count(uuid)", "bigint"));
+    }
+
+    @Test
+    void N11_catalogLookupRoleHasOnlyTheColumnsItNeeds() {
+        // BYPASSRLS bỏ qua policy, không bỏ qua GRANT. Quyền cấp theo cột là lớp chặn cuối: thân hàm viết sai cũng
+        // không đọc được tên Workspace hay email.
+        assertThat(strings("""
+                select relation.relname || '.' || a.attname
+                from relation
+                join pg_attribute a on a.attrelid = relation.oid and a.attnum > 0 and not a.attisdropped
+                where has_column_privilege('workspace_lookup', relation.oid, a.attnum, 'SELECT')"""))
+                .containsExactlyInAnyOrder("member.id", "member.workspace_id", "member.account_id",
+                        "member_role.workspace_id", "member_role.member_id", "member_role.role");
+
+        // has_any_column_privilege tính cả quyền trên cả bảng lẫn quyền theo cột. DELETE và TRUNCATE chỉ cấp được theo
+        // bảng nên phải hỏi riêng. Nhiều quyền cách nhau bằng dấu phẩy: có MỘT trong số đó là true.
+        assertThat(strings("""
+                select relname from relation
+                where has_any_column_privilege('workspace_lookup', oid, 'INSERT, UPDATE')
+                   or has_table_privilege('workspace_lookup', oid, 'DELETE, TRUNCATE')"""))
+                .as("bảng mà workspace_lookup ghi được")
+                .isEmpty();
+
+        // Quyền CREATE chỉ có trong lúc migration tạo hàm.
+        assertThat(jdbc.sql("select has_schema_privilege('workspace_lookup', 'public', 'CREATE')")
+                .query(Boolean.class).single())
+                .as("workspace_lookup tạo được object trong schema public")
+                .isFalse();
+    }
+
+    private static LookupFunction lookup(String signature, String result) {
+        return new LookupFunction(signature, result, "workspace_lookup", "search_path=public, pg_temp", false, true);
+    }
+
     private List<String> workspaceTables() {
         return strings("select relname from relation where scoped");
     }
@@ -150,5 +206,10 @@ class RlsCatalogTests {
     // command '*' là FOR ALL; everyRole là không có mệnh đề TO (polroles = {0}, tức PUBLIC).
     record Policy(String tableName, String command, boolean permissive, boolean everyRole,
                   String usingExpression, String checkExpression) {
+    }
+
+    // Một hàm SECURITY DEFINER trong pg_proc, kèm ai gọi được hàm đó.
+    record LookupFunction(String signature, String result, String owner, String settings,
+                          boolean publicCanExecute, boolean appCanExecute) {
     }
 }
