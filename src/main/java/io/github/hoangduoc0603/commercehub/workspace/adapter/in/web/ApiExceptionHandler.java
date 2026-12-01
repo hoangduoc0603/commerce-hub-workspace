@@ -3,6 +3,7 @@ package io.github.hoangduoc0603.commercehub.workspace.adapter.in.web;
 import java.util.Comparator;
 import java.util.List;
 
+import io.github.hoangduoc0603.commercehub.workspace.application.WorkspaceLimitReachedException;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
 import org.jspecify.annotations.Nullable;
@@ -140,6 +141,16 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 "Token verification unavailable");
         return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.SERVICE_UNAVAILABLE, request);
+    }
+
+    // Riêng workspace, hello không có. Không log: lỗi 4xx là kết quả bình thường, không phải bug (rest-api.md).
+    @ExceptionHandler(WorkspaceLimitReachedException.class)
+    @Nullable ResponseEntity<Object> handleWorkspaceLimitReached(WorkspaceLimitReachedException ex,
+                                                                 WebRequest request) {
+        ProblemDetail body = ProblemCode.WORKSPACE_LIMIT_REACHED.toProblemDetail(
+                "An Account can own at most %d Workspaces".formatted(ex.getLimit()));
+        // Đi qua handleExceptionInternal để body có traceId.
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatusCode.valueOf(body.getStatus()), request);
     }
 
     // Lưới cuối cho exception không ai xử lý (bug, DB sập...). Spring chọn handler có kiểu gần nhất, nên các

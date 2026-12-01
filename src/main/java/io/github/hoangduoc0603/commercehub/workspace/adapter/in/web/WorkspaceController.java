@@ -1,0 +1,73 @@
+package io.github.hoangduoc0603.commercehub.workspace.adapter.in.web;
+
+import io.github.hoangduoc0603.commercehub.workspace.application.WorkspaceService;
+import io.github.hoangduoc0603.commercehub.workspace.application.WorkspaceService.MyWorkspace;
+import io.github.hoangduoc0603.commercehub.workspace.domain.Role;
+import io.github.hoangduoc0603.commercehub.workspace.domain.Workspace;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+// Không cần X-Workspace-Id. Account luôn lấy từ token, không nhận accountId từ request (BR-04).
+@RestController
+class WorkspaceController {
+    private final WorkspaceService workspaces;
+
+    WorkspaceController(WorkspaceService workspaces) {
+        this.workspaces = workspaces;
+    }
+
+    @PostMapping("/v1/workspaces")
+    ResponseEntity<WorkspaceResponse> create(@AuthenticationPrincipal Jwt jwt,
+                                             @Valid @RequestBody CreateWorkspaceRequest request) {
+        TokenIdentity identity = TokenIdentity.from(jwt);
+        MyWorkspace created = workspaces.create(identity.subject(), identity.email(), request.name());
+        URI location = UriComponentsBuilder.fromPath("/v1/workspaces/{id}").buildAndExpand(created.id()).toUri();
+        return ResponseEntity.created(location).body(WorkspaceResponse.from(created));
+    }
+
+    @GetMapping("/v1/me/workspaces")
+    WorkspaceListResponse mine(@AuthenticationPrincipal Jwt jwt) {
+        return new WorkspaceListResponse(workspaces.findMine(TokenIdentity.from(jwt).subject()).stream()
+                .map(WorkspaceResponse::from)
+                .toList());
+    }
+
+    // Bọc trong object để sau này thêm nextCursor mà không phá client.
+    record WorkspaceListResponse(List<WorkspaceResponse> items) {
+    }
+
+    record CreateWorkspaceRequest(
+            // @Size bỏ qua null nên cần thêm @NotNull.
+            @NotNull @Size(min = 1, max = Workspace.MAX_NAME_LENGTH)
+            // PostgreSQL không lưu đúng được NUL và surrogate lẻ (nửa emoji).
+            @Pattern(regexp = "[^\\x00\\p{Cs}]*", message = "must not contain NUL or unpaired surrogate characters")
+            @Nullable String name) {
+
+        // Chạy trước @Valid, nên 1–100 ký tự được tính trên tên đã bỏ khoảng trắng hai đầu.
+        CreateWorkspaceRequest {
+            name = name == null ? null : name.strip();
+        }
+    }
+
+    record WorkspaceResponse(UUID id, String name, Set<Role> roles) {
+        static WorkspaceResponse from(MyWorkspace workspace) {
+            return new WorkspaceResponse(workspace.id(), workspace.name(), workspace.roles());
+        }
+    }
+}
