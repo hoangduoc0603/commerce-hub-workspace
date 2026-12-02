@@ -2,10 +2,12 @@ package io.github.hoangduoc0603.commercehub.workspace.adapter.in.web;
 
 import io.github.hoangduoc0603.commercehub.workspace.application.CurrentWorkspace;
 import io.github.hoangduoc0603.commercehub.workspace.application.WorkspaceService;
+import io.micrometer.common.KeyValue;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.core.Authentication;
@@ -15,6 +17,7 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.filter.ServerHttpObservationFilter;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import java.io.IOException;
@@ -33,6 +36,8 @@ import static org.springframework.security.web.servlet.util.matcher.PathPatternR
 // Không là @Component: Boot sẽ đăng ký thêm một lần nữa ngoài chain của Spring Security.
 class WorkspaceHeaderFilter extends OncePerRequestFilter {
     static final String HEADER = "X-Workspace-Id";
+    // Khóa trong MDC và attribute của span (observability.md).
+    static final String WORKSPACE_ID = "workspace_id";
 
     // Mặc định mọi API /v1 đều cần Workspace: thêm API mới mà quên khai báo thì nhận 404, không lộ dữ liệu.
     private static final RequestMatcher API = pathPattern("/v1/**");
@@ -71,7 +76,15 @@ class WorkspaceHeaderFilter extends OncePerRequestFilter {
             }
             return;
         }
-        try {
+        String id = workspaceId.get().toString();
+        // Span HTTP của request (ServerHttpObservationFilter mở trước chain của Security) mang workspace_id.
+        // High cardinality: chỉ vào span, không thành nhãn của metric http.server.requests.
+        ServerHttpObservationFilter.findObservationContext(request)
+                .ifPresent(context -> context.addHighCardinalityKeyValue(KeyValue.of(WORKSPACE_ID, id)));
+        // MDC: có trong mọi dòng log JSON của request. Đóng là gỡ: request sau trên cùng luồng không mang ID cũ.
+        // Không dùng baggage (observability.md): scope baggage mở trong chain của Security đóng lệch thứ tự với scope
+        // observation của Security, Workspace rò sang request sau (đo ở bước 11 ticket G1-03).
+        try (MDC.MDCCloseable ignored = MDC.putCloseable(WORKSPACE_ID, id)) {
             // Từ đây tới hết request, mọi transaction chạy với app.workspace_id = workspaceId.
             CurrentWorkspace.callIn(workspaceId.get(), () -> {
                 chain.doFilter(request, response);
