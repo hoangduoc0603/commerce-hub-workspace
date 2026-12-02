@@ -46,7 +46,7 @@ public class WorkspaceService {
         MyWorkspace created = CurrentWorkspace.callIn(workspaceId, () -> transaction.execute(status -> {
             // me() tham gia transaction này: lỗi ở đâu thì Account, Workspace và Member đều không được lưu.
             Account account = accountService.me(subject, email);
-            // Chưa chặn được các request đồng thời: bước 9.
+            accounts.lockById(account.getId()).orElseThrow(); // Khóa dòng Account tới khi transaction kết thúc.
             if (workspaces.countOwnedByAccountId(account.getId()) >= MAX_OWNED_WORKSPACES) {
                 throw new WorkspaceLimitReachedException(MAX_OWNED_WORKSPACES);
             }
