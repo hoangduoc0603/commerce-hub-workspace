@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,7 +24,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-// Không cần X-Workspace-Id. Account luôn lấy từ token, không nhận accountId từ request (BR-04).
+// Account luôn lấy từ token, không nhận accountId từ request (BR-04).
 @RestController
 class WorkspaceController {
     private final WorkspaceService workspaces;
@@ -46,6 +47,14 @@ class WorkspaceController {
         return new WorkspaceListResponse(workspaces.findMine(TokenIdentity.from(jwt).subject()).stream()
                 .map(WorkspaceResponse::from)
                 .toList());
+    }
+
+    // Filter đã kiểm X-Workspace-Id. Cần header dù id đã có trong đường dẫn: mọi API trong Workspace đi chung một luật.
+    @GetMapping("/v1/workspaces/{id}")
+    WorkspaceResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return workspaces.findById(id, TokenIdentity.from(jwt).subject())
+                .map(WorkspaceResponse::from)
+                .orElseThrow(WorkspaceHeaderFilter::workspaceNotFound);
     }
 
     // Bọc trong object để sau này thêm nextCursor mà không phá client.

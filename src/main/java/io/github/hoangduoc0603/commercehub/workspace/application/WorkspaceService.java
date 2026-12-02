@@ -76,11 +76,29 @@ public class WorkspaceService {
 
     // Rỗng khi Workspace hoặc Member vừa bị xóa giữa hai giai đoạn: bỏ qua mục đó.
     private Optional<MyWorkspace> findOne(UUID workspaceId, UUID accountId) {
+        return CurrentWorkspace.callIn(workspaceId, () -> transaction.execute(status -> read(workspaceId, accountId)));
+    }
+
+    // Cho filter X-Workspace-Id (BR-04). Chỉ đọc: chưa có Account thì không là Member, không tạo Account.
+    public boolean isMember(String subject, UUID workspaceId) {
         return CurrentWorkspace.callIn(workspaceId, () -> transaction.execute(status ->
-                workspaces.findById(workspaceId).flatMap(workspace ->
-                        workspaces.findMember(workspaceId, accountId)
-                                // Đổi sang record khi transaction còn mở, vì roles được nạp lười.
-                                .map(member -> MyWorkspace.of(workspace, member)))));
+                accounts.findBySubject(subject)
+                        .flatMap(account -> workspaces.findMember(workspaceId, account.getId()))
+                        .isPresent()));
+    }
+
+    // Chạy trong Workspace mà filter đã khai báo, không tự callIn: id khác Workspace đó thì RLS trả 0 dòng.
+    public Optional<MyWorkspace> findById(UUID id, String subject) {
+        return transaction.execute(status -> accounts.findBySubject(subject)
+                .flatMap(account -> read(id, account.getId())));
+    }
+
+    // Phải gọi trong transaction.
+    private Optional<MyWorkspace> read(UUID workspaceId, UUID accountId) {
+        return workspaces.findById(workspaceId).flatMap(workspace ->
+                workspaces.findMember(workspaceId, accountId)
+                        // Đổi sang record khi transaction còn mở, vì roles được nạp lười.
+                        .map(member -> MyWorkspace.of(workspace, member)));
     }
 
     private record Memberships(UUID accountId, List<UUID> workspaceIds) {

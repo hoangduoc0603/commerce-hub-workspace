@@ -1,6 +1,7 @@
 package io.github.hoangduoc0603.commercehub.workspace.adapter.in.web;
 
 import jakarta.servlet.http.HttpServletResponse;
+import io.github.hoangduoc0603.commercehub.workspace.application.WorkspaceService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.actuate.endpoint.web.WebServerNamespace;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -17,6 +18,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.AuthenticationEntryPointFailureHandler;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
@@ -40,7 +42,8 @@ class SecurityConfig {
             // Qualifier bắt buộc: Boot có thêm bean DefaultErrorAttributes cũng là HandlerExceptionResolver.
             // "handlerExceptionResolver" là chuỗi resolver của MVC, trong đó ExceptionHandlerExceptionResolver gọi
             // các @ExceptionHandler của @RestControllerAdvice.
-            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) {
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver,
+            WorkspaceService workspaces) {
         // Lỗi trong filter không tới @RestControllerAdvice (rest-api.md): chuyển cho resolver của MVC để 401 đi cùng
         // đường với mọi lỗi khác và có traceId (Q2 ticket G0-29). handler = null: chưa chọn controller nào.
         AuthenticationEntryPoint entryPoint = (request, response, ex) -> {
@@ -61,7 +64,7 @@ class SecurityConfig {
                         // 8081 không có HTTPRoute nên không ra ngoài cụm; ở cổng chính matcher này không khớp gì
                         // (management.server.port khác cổng chính), nên không mở /actuator trên 8080.
                         .requestMatchers(EndpointRequest.toAnyEndpoint()).permitAll()
-                        // Còn lại: phải có JWT hợp lệ. Kiểm Member theo X-Workspace-Id ở ticket 03.
+                        // Còn lại: phải có JWT hợp lệ. Kiểm Member theo X-Workspace-Id ở WorkspaceHeaderFilter.
                         .anyRequest().authenticated())
                 // Bật BearerTokenAuthenticationFilter + JwtDecoder do Boot dựng từ spring.security.oauth2.resourceserver.*.
                 // withDefaults(): JwtAuthenticationConverter mặc định chỉ đổi claim scope/scp thành authority SCOPE_*,
@@ -99,7 +102,9 @@ class SecurityConfig {
                 // CSRF lợi dụng việc trình duyệt tự gửi cookie. Bearer token không được trình duyệt tự gửi, và trình duyệt
                 // không gọi workspace trực tiếp (ADR-0011: BFF giữ phiên). Giữ CSRF thì mọi POST không có token ra 403
                 // thay vì 401, sai ngữ nghĩa. Spring Security docs: tắt khi chỉ phục vụ client không phải trình duyệt.
-                .csrf(AbstractHttpConfigurer::disable);
+                .csrf(AbstractHttpConfigurer::disable)
+                // Sau AuthorizationFilter: thiếu token thì 401 trước, chưa tới bước kiểm Member.
+                .addFilterAfter(new WorkspaceHeaderFilter(workspaces, resolver), AuthorizationFilter.class);
         // build() của Spring Security 7 (AbstractSecurityBuilder) không khai "throws Exception", nên method này cũng không.
         return http.build();
     }
