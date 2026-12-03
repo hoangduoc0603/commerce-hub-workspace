@@ -69,11 +69,18 @@ class WorkspaceHeaderFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         Optional<UUID> workspaceId = parse(request);
         Optional<String> subject = subject();
-        if (workspaceId.isEmpty() || subject.isEmpty() || !workspaces.isMember(subject.get(), workspaceId.get())) {
-            // Lỗi trong filter không tới @RestControllerAdvice: chuyển cho resolver như SecurityConfig.
-            if (resolver.resolveException(request, response, null, workspaceNotFound()) == null) {
-                response.sendError(HttpServletResponse.SC_NOT_FOUND);
-            }
+        boolean member;
+        try {
+            member = workspaceId.isPresent() && subject.isPresent()
+                    && workspaces.isMember(subject.get(), workspaceId.get());
+        } catch (RuntimeException ex) {
+            // DB lỗi lúc kiểm Member: cũng phải qua resolver, để ra 500 Problem Details có traceId và log ERROR như lỗi
+            // trong controller. Không thì exception rơi xuống /error của Boot.
+            reject(request, response, ex);
+            return;
+        }
+        if (!member) {
+            reject(request, response, workspaceNotFound());
             return;
         }
         String id = workspaceId.get().toString();
@@ -95,6 +102,14 @@ class WorkspaceHeaderFilter extends OncePerRequestFilter {
         } catch (Exception ex) {
             // callIn khai báo "throws X"; lambda ném hai loại checked exception nên X thành Exception.
             throw new ServletException(ex);
+        }
+    }
+
+    // Lỗi trong filter không tới @RestControllerAdvice: chuyển cho resolver như SecurityConfig.
+    // Resolver không xử lý được thì ném lại: im lặng trả một mã lỗi sẽ giấu mất exception.
+    private void reject(HttpServletRequest request, HttpServletResponse response, Exception ex) {
+        if (resolver.resolveException(request, response, null, ex) == null) {
+            throw ex instanceof RuntimeException runtime ? runtime : new IllegalStateException(ex);
         }
     }
 

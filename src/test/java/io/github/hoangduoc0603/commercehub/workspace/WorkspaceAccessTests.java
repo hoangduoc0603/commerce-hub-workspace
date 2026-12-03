@@ -145,7 +145,7 @@ class WorkspaceAccessTests {
     }
 
     @Test
-    void missingTokenReturns401BeforeWorkspaceCheck() throws Exception {
+    void BR04_missingTokenReturns401BeforeWorkspaceCheck() throws Exception {
         UUID ofAn = create(an, "Shop của An");
         // Filter chạy sau xác thực: thiếu token là 401, không phải 404.
         MvcTestResult result = mvc.get().uri("/v1/workspaces/{id}", ofAn).header(HEADER, ofAn.toString()).exchange();

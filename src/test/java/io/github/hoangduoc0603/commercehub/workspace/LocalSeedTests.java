@@ -62,12 +62,16 @@ class LocalSeedTests {
 
     @Test
     void localSeedRunsAgainWithoutDuplicating() throws Exception {
-        // Mỗi lần bootRun là một lần khởi động nữa trên cùng DB: chạy lại mọi ApplicationRunner như vậy.
+        // Mỗi lần bootRun là một lần khởi động nữa trên cùng DB: chạy lại runner seed hai lần.
+        // Chỉ chạy runner seed (tìm theo tên class, LocalSeed là package-private): runner khác thêm sau này có thể có
+        // tác dụng phụ không liên quan tới seed.
+        List<ApplicationRunner> seeds = context.getBeansOfType(ApplicationRunner.class).values().stream()
+                .filter(runner -> runner.getClass().getSimpleName().startsWith("LocalSeed"))
+                .toList();
+        assertThat(seeds).as("runner seed của profile local").hasSize(1);
         ApplicationArguments args = new DefaultApplicationArguments();
-        for (ApplicationRunner runner : context.getBeansOfType(ApplicationRunner.class).values()) {
-            runner.run(args);
-            runner.run(args);
-        }
+        seeds.getFirst().run(args);
+        seeds.getFirst().run(args);
         assertSeededOnce();
     }
 
