@@ -20,6 +20,17 @@ class MigrateProfileTests {
 
     @Test
     void migrateProfileRunsFlywayWithoutWebServer() throws Exception {
+        runMigrate("migrate");
+    }
+
+    // Trên Mac migrate bằng "local,migrate" (README của compose). Seed của profile local không được chạy ở đây: nó sẽ mở
+    // pool bằng workspace_migrator và ghi dữ liệu bằng role migrate, không qua RLS của workspace_app.
+    @Test
+    void localMigrateProfileDoesNotSeed() throws Exception {
+        runMigrate("local", "migrate");
+    }
+
+    private void runMigrate(String... profiles) throws Exception {
         // DB riêng, chỉ có PostgreSQL: Job trên lab nối thẳng pg-main-rw, không qua PgBouncer.
         try (var postgres = new PostgreSQLContainer(TestcontainersConfiguration.POSTGRES_IMAGE)
                 .withDatabaseName("workspace")
@@ -31,7 +42,7 @@ class MigrateProfileTests {
             // config.location=classpath:/ bỏ qua src/test/resources/config/application.yaml: file đó đã bật Flyway, nên để
             // lại thì test vẫn xanh khi profile migrate quên enabled: true. Vì vậy phải truyền địa chỉ JWT giả ở đây.
             try (ConfigurableApplicationContext context = new SpringApplicationBuilder(WorkspaceApplication.class)
-                    .profiles("migrate")
+                    .profiles(profiles)
                     .run("--spring.config.location=classpath:/",
                          "--spring.security.oauth2.resourceserver.jwt.issuer-uri=https://auth.test/realms/commerce-hub",
                          "--spring.security.oauth2.resourceserver.jwt.jwk-set-uri=https://auth.test/realms/commerce-hub/protocol/openid-connect/certs",
@@ -59,6 +70,12 @@ class MigrateProfileTests {
                          "select count(*) from flyway_schema_history where success")) {
                 rs.next();
                 assertThat(rs.getInt(1)).isPositive();
+            }
+            // Không có dữ liệu nghiệp vụ nào: migrate chỉ đổi schema.
+            try (var conn = postgres.createConnection("");
+                 ResultSet rs = conn.createStatement().executeQuery("select count(*) from account")) {
+                rs.next();
+                assertThat(rs.getInt(1)).isZero();
             }
         }
     }

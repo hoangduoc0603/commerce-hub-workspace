@@ -1,0 +1,10 @@
+# Profile local: chạy workspace trên Mac với hạ tầng của platform/compose (arc42 8.12).
+# Chưa có cấu hình kết nối: compose chưa có database workspace và realm chưa có user dev (xem ticket G1-03 bước 12).
+
+commerce-hub:
+  # Dữ liệu khởi đầu (LocalSeed): một Account dev, một Workspace, Account đó là Owner. Chạy lại không nhân dữ liệu.
+  local-seed:
+    # sub của user dev trong Keycloak. Phải trùng ID của user đó thì đăng nhập mới thấy Workspace seed.
+    subject: 00000000-0000-4000-8000-00000000d001
+    email: dev@commerce-hub.local
+    workspace-name: Dev Workspace
