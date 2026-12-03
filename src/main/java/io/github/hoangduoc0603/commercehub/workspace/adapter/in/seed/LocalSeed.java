@@ -40,7 +40,8 @@ class LocalSeed implements ApplicationRunner {
             log.info("Local seed skipped: dev Account already has a Workspace");
             return;
         }
-        MyWorkspace created = workspaces.create(subject, email, workspaceName);
+        // Không cần Idempotency-Key: seed đã tự kiểm "có Workspace chưa" ở trên.
+        MyWorkspace created = workspaces.create(subject, email, workspaceName, null);
         log.info("Local seed created Workspace id={}", created.id());
     }
 }

@@ -3,6 +3,8 @@ package io.github.hoangduoc0603.commercehub.workspace.adapter.in.web;
 import java.util.Comparator;
 import java.util.List;
 
+import io.github.hoangduoc0603.commercehub.workspace.application.IdempotencyKeyInUseException;
+import io.github.hoangduoc0603.commercehub.workspace.application.IdempotencyKeyReusedException;
 import io.github.hoangduoc0603.commercehub.workspace.application.WorkspaceLimitReachedException;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
@@ -150,6 +152,23 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail body = ProblemCode.WORKSPACE_LIMIT_REACHED.toProblemDetail(
                 "An Account can own at most %d Workspaces".formatted(ex.getLimit()));
         // Đi qua handleExceptionInternal để body có traceId.
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatusCode.valueOf(body.getStatus()), request);
+    }
+
+    // Không log: lỗi của client (rest-api.md). detail cố định, không nêu request cũ hay mới.
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    @Nullable ResponseEntity<Object> handleIdempotencyKeyReused(IdempotencyKeyReusedException ex,
+                                                                WebRequest request) {
+        ProblemDetail body = ProblemCode.IDEMPOTENCY_KEY_REUSED.toProblemDetail(
+                "Idempotency-Key has already been used with a different request");
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatusCode.valueOf(body.getStatus()), request);
+    }
+
+    // Không log: request trùng là chuyện bình thường của client gửi lại (rest-api.md).
+    @ExceptionHandler(IdempotencyKeyInUseException.class)
+    @Nullable ResponseEntity<Object> handleIdempotencyKeyInUse(IdempotencyKeyInUseException ex, WebRequest request) {
+        ProblemDetail body = ProblemCode.IDEMPOTENCY_KEY_IN_USE.toProblemDetail(
+                "A request with this Idempotency-Key is still being processed");
         return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatusCode.valueOf(body.getStatus()), request);
     }
 

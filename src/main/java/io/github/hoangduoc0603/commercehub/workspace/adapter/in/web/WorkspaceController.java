@@ -1,5 +1,6 @@
 package io.github.hoangduoc0603.commercehub.workspace.adapter.in.web;
 
+import io.github.hoangduoc0603.commercehub.workspace.application.IdempotentRequest;
 import io.github.hoangduoc0603.commercehub.workspace.application.WorkspaceService;
 import io.github.hoangduoc0603.commercehub.workspace.application.WorkspaceService.MyWorkspace;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Role;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -28,16 +30,25 @@ import java.util.UUID;
 @RestController
 class WorkspaceController {
     private final WorkspaceService workspaces;
+    private final RequestFingerprint fingerprint;
 
-    WorkspaceController(WorkspaceService workspaces) {
+    WorkspaceController(WorkspaceService workspaces, RequestFingerprint fingerprint) {
         this.workspaces = workspaces;
+        this.fingerprint = fingerprint;
     }
 
+    // Gửi lại cùng Idempotency-Key thì nhận lại đúng response lần đầu, kể cả Location (rest-api.md).
     @PostMapping("/v1/workspaces")
     ResponseEntity<WorkspaceResponse> create(@AuthenticationPrincipal Jwt jwt,
+                                             @RequestHeader(name = IdempotencyKeyHeader.NAME, required = false)
+                                             @Nullable String idempotencyKey,
                                              @Valid @RequestBody CreateWorkspaceRequest request) {
         TokenIdentity identity = TokenIdentity.from(jwt);
-        MyWorkspace created = workspaces.create(identity.subject(), identity.email(), request.name());
+        // request đã qua @Valid và đã bỏ khoảng trắng hai đầu tên: fingerprint tính trên request đã chuẩn hóa.
+        IdempotentRequest idempotency = IdempotencyKeyHeader.parse(idempotencyKey)
+                .map(key -> new IdempotentRequest(key, fingerprint.of("POST /v1/workspaces", request)))
+                .orElse(null);
+        MyWorkspace created = workspaces.create(identity.subject(), identity.email(), request.name(), idempotency);
         URI location = UriComponentsBuilder.fromPath("/v1/workspaces/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(WorkspaceResponse.from(created));
     }

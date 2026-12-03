@@ -26,7 +26,8 @@ class MigrationPrivilegeTests {
                 select tablename || '=' || tableowner from pg_tables
                 where schemaname = 'public' order by tablename""").query(String.class).list();
         assertThat(owners).containsExactly("account=workspace_owner", "flyway_schema_history=workspace_owner",
-                "member=workspace_owner", "member_role=workspace_owner", "workspace=workspace_owner");
+                "idempotency_key=workspace_owner", "member=workspace_owner", "member_role=workspace_owner",
+                "workspace=workspace_owner");
     }
 
     @Test
@@ -34,6 +35,9 @@ class MigrationPrivilegeTests {
         // Quyền đến từ ALTER DEFAULT PRIVILEGES trong migration.
         assertThat(privilege("account", "SELECT, INSERT, UPDATE, DELETE")).isTrue();
         assertThat(privilege("account", "TRUNCATE")).isFalse();
+        // G1-04: bảng tạo SAU lệnh ALTER DEFAULT PRIVILEGES thì tự có DML, migration không phải nhớ GRANT.
+        assertThat(privilege("idempotency_key", "SELECT, INSERT, UPDATE, DELETE")).isTrue();
+        assertThat(privilege("idempotency_key", "TRUNCATE")).isFalse();
         // flyway_schema_history được tạo TRƯỚC lệnh ALTER DEFAULT PRIVILEGES, nên workspace_app không ghi được vào lịch sử.
         assertThat(privilege("flyway_schema_history", "INSERT")).isFalse();
     }

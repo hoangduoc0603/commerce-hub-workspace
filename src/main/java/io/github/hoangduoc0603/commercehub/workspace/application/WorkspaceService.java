@@ -1,17 +1,21 @@
 package io.github.hoangduoc0603.commercehub.workspace.application;
 
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.AccountRepository;
+import io.github.hoangduoc0603.commercehub.workspace.application.port.out.IdempotencyKeyRepository;
+import io.github.hoangduoc0603.commercehub.workspace.application.port.out.IdempotencyKeyRepository.StoredResponse;
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.IdGenerator;
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.WorkspaceRepository;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Account;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Member;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Role;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Workspace;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -28,36 +32,65 @@ public class WorkspaceService {
     private final AccountService accountService;
     private final AccountRepository accounts;
     private final WorkspaceRepository workspaces;
+    private final IdempotencyKeyRepository idempotencyKeys;
     private final IdGenerator ids;
     private final TransactionTemplate transaction;
 
     public WorkspaceService(AccountService accountService, AccountRepository accounts,
-                            WorkspaceRepository workspaces, IdGenerator ids, TransactionTemplate transaction) {
+                            WorkspaceRepository workspaces, IdempotencyKeyRepository idempotencyKeys,
+                            IdGenerator ids, TransactionTemplate transaction) {
         this.accountService = accountService;
         this.accounts = accounts;
         this.workspaces = workspaces;
+        this.idempotencyKeys = idempotencyKeys;
         this.ids = ids;
         this.transaction = transaction;
     }
 
     // Tạo Workspace, người gọi thành Owner (F1.1c). Chưa có Account thì tạo luôn.
-    public MyWorkspace create(String subject, String email, String name) {
+    // idempotency null: không có header Idempotency-Key, không chống gửi lại (G1-04).
+    public MyWorkspace create(String subject, String email, String name, @Nullable IdempotentRequest idempotency) {
         UUID workspaceId = ids.next();
-        MyWorkspace created = CurrentWorkspace.callIn(workspaceId, () -> transaction.execute(status -> {
-            // me() tham gia transaction này: lỗi ở đâu thì Account, Workspace và Member đều không được lưu.
+        MyWorkspace result = CurrentWorkspace.callIn(workspaceId, () -> transaction.execute(status -> {
+            // me() tham gia transaction này: lỗi ở đâu thì Account, Workspace, Member và key đều không được lưu.
             Account account = accountService.me(subject, email);
+            // Khóa key TRƯỚC khóa dòng Account: request trùng nhận 409 ngay, không xếp hàng chờ request đầu.
+            if (idempotency != null && !idempotencyKeys.tryLock(account.getId(), idempotency.key())) {
+                throw new IdempotencyKeyInUseException();
+            }
             accounts.lockById(account.getId()).orElseThrow(); // Khóa dòng Account tới khi transaction kết thúc.
+            // Tra key SAU khi khóa Account: request trùng đang chờ khóa sẽ thấy key mà request trước vừa commit.
+            // Và TRƯỚC khi kiểm BR-03: gửi lại lệnh tạo Workspace thứ 5 không phải là tạo Workspace thứ 6.
+            if (idempotency != null) {
+                Optional<StoredResponse> stored = idempotencyKeys.find(account.getId(), idempotency.key());
+                if (stored.isPresent()) {
+                    // Khác fingerprint: client dùng lại key cho request khác. Không trả response cũ (draft §2.6).
+                    if (!Arrays.equals(stored.get().requestHash(), idempotency.fingerprint())) {
+                        throw new IdempotencyKeyReusedException();
+                    }
+                    return stored.get().response();
+                }
+            }
             if (workspaces.countOwnedByAccountId(account.getId()) >= MAX_OWNED_WORKSPACES) {
                 throw new WorkspaceLimitReachedException(MAX_OWNED_WORKSPACES);
             }
             Workspace workspace = new Workspace(workspaceId, name);
             Member owner = Member.owner(ids.next(), workspaceId, account.getId());
             workspaces.add(workspace, owner);
-            return MyWorkspace.of(workspace, owner);
+            MyWorkspace created = MyWorkspace.of(workspace, owner);
+            if (idempotency != null) {
+                // Cùng transaction với Workspace: có cả hai hoặc không có gì (rest-api.md).
+                idempotencyKeys.save(account.getId(), idempotency, created);
+            }
+            return created;
         }));
         // Tới đây là đã commit. Chỉ ghi ID, không ghi tên do người dùng nhập.
-        log.info("Workspace created id={}", workspaceId);
-        return created;
+        if (result.id().equals(workspaceId)) {
+            log.info("Workspace created id={}", workspaceId);
+        } else {
+            log.info("Workspace creation replayed by Idempotency-Key id={}", result.id());
+        }
+        return result;
     }
 
     // Các Workspace mà người gọi là Member. Chỉ đọc: chưa có Account thì trả danh sách rỗng.

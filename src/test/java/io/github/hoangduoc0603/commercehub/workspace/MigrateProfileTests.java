@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 // Profile migrate (G1-02 bước 7, chép từ hello G0-26): chạy Flyway, không mở cổng HTTP, không mở pool runtime. Đây là
@@ -62,6 +63,13 @@ class MigrateProfileTests {
                 assertThat(context.getBean(DataSource.class).unwrap(HikariDataSource.class).isRunning())
                         .as("pool Hikari đã khởi động trong profile migrate")
                         .isFalse();
+                // Không job @Scheduled nào (G1-04 bước 6): scheduler tạo thread non-daemon, JVM không thoát, Job PreSync treo
+                // tới activeDeadlineSeconds (application-migrate.yaml). Không đo được mã thoát trong JVM của Gradle, nên
+                // kiểm nguyên nhân: không có task nào được lên lịch.
+                assertThat(context.getBeansOfType(ScheduledTaskHolder.class).values().stream()
+                        .mapToInt(holder -> holder.getScheduledTasks().size()).sum())
+                        .as("job @Scheduled trong profile migrate")
+                        .isZero();
             }
 
             // Flyway đã chạy: đọc lịch sử bằng superuser "test" của container.

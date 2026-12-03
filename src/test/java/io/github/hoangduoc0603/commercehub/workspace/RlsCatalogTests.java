@@ -20,7 +20,9 @@ class RlsCatalogTests {
     // Bảng không thuộc Workspace nào. Thêm tên vào đây là quyết định về bảo mật: phải ghi lý do.
     // - account: Account tồn tại độc lập với mọi Workspace (GLOSSARY).
     // - flyway_schema_history: lịch sử migration, không có dữ liệu của nhà bán.
-    private static final List<String> GLOBAL_TABLES = List.of("account", "flyway_schema_history");
+    // - idempotency_key: key của POST /v1/workspaces thuộc Account, vì lúc gửi chưa có Workspace (G1-04, rest-api.md).
+    private static final List<String> GLOBAL_TABLES =
+            List.of("account", "flyway_schema_history", "idempotency_key");
 
     // PostgreSQL không giữ nguyên văn câu CREATE POLICY: pg_get_expr dựng lại chữ từ cây biểu thức đã phân tích, nên có
     // thêm ngoặc và ép kiểu. Nâng major PostgreSQL mà cách dựng đổi thì sửa hằng số này sau khi so lại ý nghĩa.
