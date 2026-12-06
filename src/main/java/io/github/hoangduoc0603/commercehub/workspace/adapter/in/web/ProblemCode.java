@@ -17,7 +17,10 @@ enum ProblemCode {
 
     // Request đầu cùng Idempotency-Key chưa xong (rest-api.md, draft §2.7). Khác 422: chờ rồi gửi lại y hệt sẽ nhận
     // response lần đầu. Cùng status 409 với WORKSPACE_LIMIT_REACHED, client phân biệt bằng code.
-    IDEMPOTENCY_KEY_IN_USE("idempotency-key-in-use", HttpStatus.CONFLICT, "Idempotency-Key in use");
+    IDEMPOTENCY_KEY_IN_USE("idempotency-key-in-use", HttpStatus.CONFLICT, "Idempotency-Key in use"),
+
+    // PUT Member làm đổi trạng thái OWNER của Member đích (quyết định G1-05). G2 có luật chuyển và gỡ Owner.
+    OWNER_ROLE_IMMUTABLE("owner-role-immutable", HttpStatus.CONFLICT, "Owner role immutable");
 
     private final String code;
     private final HttpStatus status;

@@ -5,6 +5,9 @@ import java.util.List;
 
 import io.github.hoangduoc0603.commercehub.workspace.application.IdempotencyKeyInUseException;
 import io.github.hoangduoc0603.commercehub.workspace.application.IdempotencyKeyReusedException;
+import io.github.hoangduoc0603.commercehub.workspace.application.OwnerRoleImmutableException;
+import io.github.hoangduoc0603.commercehub.workspace.application.PreconditionFailedException;
+import io.github.hoangduoc0603.commercehub.workspace.application.PreconditionRequiredException;
 import io.github.hoangduoc0603.commercehub.workspace.application.WorkspaceLimitReachedException;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
@@ -17,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -170,6 +174,48 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail body = ProblemCode.IDEMPOTENCY_KEY_IN_USE.toProblemDetail(
                 "A request with this Idempotency-Key is still being processed");
         return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatusCode.valueOf(body.getStatus()), request);
+    }
+
+    // Không log: lỗi của client (rest-api.md).
+    @ExceptionHandler(OwnerRoleImmutableException.class)
+    @Nullable ResponseEntity<Object> handleOwnerRoleImmutable(OwnerRoleImmutableException ex, WebRequest request) {
+        ProblemDetail body = ProblemCode.OWNER_ROLE_IMMUTABLE.toProblemDetail(
+                "The OWNER Role cannot be granted or removed");
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatusCode.valueOf(body.getStatus()), request);
+    }
+
+    // 428 và 412 là lỗi HTTP chung: type about:blank, không có code riêng (rest-api.md). Không log: lỗi của client.
+    @ExceptionHandler(PreconditionRequiredException.class)
+    @Nullable ResponseEntity<Object> handlePreconditionRequired(PreconditionRequiredException ex, WebRequest request) {
+        // RFC 6585 §3: response nên giải thích cách gửi lại request cho thành công.
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_REQUIRED,
+                "This request requires an If-Match header with the current ETag");
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.PRECONDITION_REQUIRED, request);
+    }
+
+    // If-Match đã cũ ngay lúc đọc (client giữ bản cũ).
+    @ExceptionHandler(PreconditionFailedException.class)
+    @Nullable ResponseEntity<Object> handlePreconditionFailed(PreconditionFailedException ex, WebRequest request) {
+        return preconditionFailed(ex, request);
+    }
+
+    // If-Match khớp lúc đọc, nhưng request khác commit trước khi request này ghi: UPDATE ... WHERE version = ? khớp
+    // 0 dòng (@Version). Spring đổi lỗi của JPA/Hibernate sang exception này. Cùng 412 với If-Match cũ vì client xử lý
+    // như nhau (đọc lại rồi thử lại). Thiếu handler thì rơi vào handleUnexpected thành 500 kèm log ERROR.
+    // Chỉ đúng khi mọi thao tác ghi entity có @Version đều đi kèm If-Match (G1: chỉ Member). Ghi entity có @Version
+    // mà không có If-Match (job, POST) thì phải tự bắt exception này, không để rơi tới đây thành 412.
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    @Nullable ResponseEntity<Object> handleOptimisticLockingFailure(ObjectOptimisticLockingFailureException ex,
+                                                                   WebRequest request) {
+        // INFO, không ERROR: thua race là chuyện bình thường, nhưng cần đếm được bao nhiêu lần và trên entity nào.
+        log.info("Concurrent write lost entity={}", ex.getPersistentClassName());
+        return preconditionFailed(ex, request);
+    }
+
+    private @Nullable ResponseEntity<Object> preconditionFailed(Exception ex, WebRequest request) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_FAILED,
+                "The resource has changed; read it again and retry");
+        return handleExceptionInternal(ex, body, new HttpHeaders(), HttpStatus.PRECONDITION_FAILED, request);
     }
 
     // Lưới cuối cho exception không ai xử lý (bug, DB sập...). Spring chọn handler có kiểu gần nhất, nên các

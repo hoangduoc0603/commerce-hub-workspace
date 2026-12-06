@@ -21,4 +21,14 @@ public interface WorkspaceRepository {
     Optional<Workspace> findById(UUID workspaceId);
 
     Optional<Member> findMember(UUID workspaceId, UUID accountId);
+
+    // Thêm Member vào Workspace đã có. Account đã là Member thì lỗi (UNIQUE), không ghi đè.
+    void addMember(Member member);
+
+    // Mọi Member của Workspace, kèm Role, sắp theo ID (UUIDv7: thứ tự tạo).
+    List<Member> findMembers(UUID workspaceId);
+
+    // Ghi ngay mọi thay đổi đang chờ của transaction. Sau lệnh này Member đã sửa mang version mới;
+    // version cũ không khớp DB thì ném lỗi optimistic lock ngay tại đây.
+    void flush();
 }

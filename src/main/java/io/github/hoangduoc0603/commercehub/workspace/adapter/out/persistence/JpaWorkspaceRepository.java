@@ -68,4 +68,27 @@ class JpaWorkspaceRepository implements WorkspaceRepository {
                 .getResultStream()
                 .findFirst();
     }
+
+    @Override
+    public void addMember(Member member) {
+        entityManager.persist(member);
+    }
+
+    @Override
+    public List<Member> findMembers(UUID workspaceId) {
+        // join fetch: Role nạp cùng câu SQL. Không có thì mỗi Member thêm một SELECT member_role khi đọc Role (N+1).
+        // Hibernate 6+ tự bỏ dòng Member lặp do join, không cần distinct.
+        return entityManager.createQuery("""
+                        select m from Member m left join fetch m.roles
+                        where m.workspaceId = :workspaceId
+                        order by m.id""", Member.class)
+                .setParameter("workspaceId", workspaceId)
+                .getResultList();
+    }
+
+    @Override
+    public void flush() {
+        // UPDATE member ... WHERE id = ? AND version = ?, kèm DELETE/INSERT member_role cho Role đổi.
+        entityManager.flush();
+    }
 }
