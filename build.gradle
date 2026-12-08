@@ -32,6 +32,15 @@ dependencies {
 
     implementation 'org.springframework.boot:spring-boot-starter-kafka'
 
+    // kafka-clients 4.4.0 (BOM của Boot 4.2.0) kéo lz4-java 1.11.2 và snappy-java 1.1.10.7 (scope runtime), có CVE
+    // HIGH đã có bản vá: Trivy chặn image ở CI 2026-12-08 (lz4: CVE-2026-106451; snappy: CVE-2026-108106,
+    // CVE-2026-93451). Nâng lên bản vá mới nhất cùng dòng, không nhảy dòng. Không thuộc BOM của Boot nên dùng constraint
+    // của Gradle. Bỏ khi BOM kéo kafka-clients đã mang bản vá (kiểm bằng dependencyInsight).
+    constraints {
+        runtimeOnly 'at.yawk.lz4:lz4-java:1.11.4'
+        runtimeOnly 'org.xerial.snappy:snappy-java:1.1.10.12'
+    }
+
     // Registry Prometheus (chép từ hello, G0-30): ghi metric ra /actuator/prometheus cho Prometheus scrape (pull).
     // runtimeOnly: code không import gì, Boot tự cấu hình khi thấy jar. Version theo BOM.
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
