@@ -126,6 +126,10 @@ public class Member {
         this.warehouseScopeIds = new ArrayList<>(warehouseScope.ids());
     }
 
+    public UUID getWorkspaceId() {
+        return workspaceId;
+    }
+
     public UUID getAccountId() {
         return accountId;
     }

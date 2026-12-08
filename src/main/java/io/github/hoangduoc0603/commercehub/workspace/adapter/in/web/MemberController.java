@@ -15,6 +15,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -58,6 +59,20 @@ class MemberController {
                         .eTag(Long.toString(changed.version()))
                         .body(MemberResponse.from(changed)))
                 .orElseThrow(WorkspaceHeaderFilter::workspaceNotFound);
+    }
+
+    // Lệnh phát lại Member (story 28, chỉ Owner; Platform Admin hoãn, G1-07). Không body, không Idempotency-Key: gửi
+    // lại lệnh chỉ phát thêm một lượt cùng version, vô hại.
+    // 202, không 200: event mới được xếp gửi sau commit, chưa có ack của broker; lỗi gửi chỉ nằm trong log.
+    @PostMapping("/v1/workspaces/{id}/members/replay")
+    ResponseEntity<ReplayResponse> replay(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return members.replay(id, TokenIdentity.from(jwt).subject())
+                .map(count -> ResponseEntity.accepted().body(new ReplayResponse(count)))
+                .orElseThrow(WorkspaceHeaderFilter::workspaceNotFound);
+    }
+
+    // Số Member đã xếp gửi, để người vận hành biết lệnh đã chạy tới đâu.
+    record ReplayResponse(int replayed) {
     }
 
     // Đủ cả ba field: PUT thay toàn bộ, thiếu field nào là 400 chứ không giữ giá trị cũ.

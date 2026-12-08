@@ -2,6 +2,8 @@ package io.github.hoangduoc0603.commercehub.workspace.application;
 
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.AccountRepository;
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.IdGenerator;
+import io.github.hoangduoc0603.commercehub.workspace.application.port.out.MemberChanged;
+import io.github.hoangduoc0603.commercehub.workspace.application.port.out.MemberEventPublisher;
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.WorkspaceRepository;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Member;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Role;
@@ -12,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -25,13 +28,15 @@ public class MemberService {
     private final WorkspaceRepository workspaces;
     private final AccountRepository accounts;
     private final IdGenerator ids;
+    private final MemberEventPublisher events;
     private final TransactionTemplate transaction;
 
     public MemberService(WorkspaceRepository workspaces, AccountRepository accounts, IdGenerator ids,
-                         TransactionTemplate transaction) {
+                         MemberEventPublisher events, TransactionTemplate transaction) {
         this.workspaces = workspaces;
         this.accounts = accounts;
         this.ids = ids;
+        this.events = events;
         this.transaction = transaction;
     }
 
@@ -42,6 +47,7 @@ public class MemberService {
         Member member = Member.join(ids.next(), workspaceId, accountId, roles, shopScope, warehouseScope);
         MemberView added = CurrentWorkspace.callIn(workspaceId, () -> transaction.execute(status -> {
             workspaces.addMember(member);
+            publish(member);
             return MemberView.of(member);
         }));
         // Chỉ ID: không ghi Role, Scope hay email vào log.
@@ -90,9 +96,40 @@ public class MemberService {
                     // Chỉ ID và version: không ghi Role, Scope vào log.
                     log.info("Member change workspaceId={} accountId={} version={}->{}",
                             workspaceId, accountId, before, member.getVersion());
+                    // Version không đổi: không có gì đổi, service khác đã có đúng bản này.
+                    if (member.getVersion() != before) {
+                        publish(member);
+                    }
                     return MemberView.of(member);
                 }));
         return changed;
+    }
+
+    // Owner phát lại trạng thái hiện tại của mọi Member trong Workspace (story 28): vá event mất do dual-write
+    // (ADR-0005), hoặc bản cũ mà compaction giữ lại khi hai lần gửi cùng key đảo thứ tự (arc42 8.5). Mỗi Member một
+    // event mới với version đang có: consumer đã có bản đó thì bỏ qua (version guard), thiếu thì áp.
+    // Trả số Member đã xếp gửi; rỗng khi người gọi không phải Owner (cùng 404 như change).
+    public Optional<Integer> replay(UUID workspaceId, String callerSubject) {
+        // Vẫn cần transaction dù chỉ đọc: event chỉ được gửi sau commit (KafkaMemberEventPublisher).
+        Optional<Integer> replayed = transaction.execute(status -> accounts.findBySubject(callerSubject)
+                .flatMap(caller -> workspaces.findMember(workspaceId, caller.getId()))
+                .filter(Member::isOwner)
+                .map(owner -> {
+                    List<Member> all = workspaces.findMembers(workspaceId);
+                    // Tối đa 50 Member mỗi Workspace (SRS mục 2): đọc Account từng cái vẫn nhỏ.
+                    all.forEach(this::publish);
+                    return all.size();
+                }));
+        // Tới đây đã commit và đã gọi send() cho từng event; broker ack sau.
+        replayed.ifPresent(count -> log.info("Member replay workspaceId={} members={}", workspaceId, count));
+        return replayed;
+    }
+
+    // Phát trạng thái hiện tại của Member (G1-07). Phải gọi trong transaction, sau khi version đã là version sẽ commit
+    // (flush với Member đã sửa). subject lấy từ Account của chính Member, không phải của người gọi.
+    private void publish(Member member) {
+        String subject = accounts.findById(member.getAccountId()).orElseThrow().getSubject();
+        events.publish(MemberChanged.of(ids.next(), Instant.now(), member, subject));
     }
 
     // Một Member dùng được sau khi transaction đóng. version là nguồn của ETag "<version>" (rest-api.md).

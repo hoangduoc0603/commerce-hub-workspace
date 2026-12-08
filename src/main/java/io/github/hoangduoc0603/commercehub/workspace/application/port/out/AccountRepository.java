@@ -19,6 +19,9 @@ public interface AccountRepository {
     // Không còn save(): save() với id gán sẵn chạy merge (SELECT rồi INSERT), trùng subject khi đồng thời là exception.
     int insertIfAbsent(Account account);
 
+    // Đọc Account theo ID, không khóa. JpaRepository đã có sẵn method cùng chữ ký, nên adapter không phải viết gì.
+    Optional<Account> findById(UUID id);
+
     // Khóa dòng Account tới khi transaction kết thúc.
     // Transaction khác cũng gọi method này với cùng Account thì phải chờ.
     Optional<Account> lockById(UUID id);

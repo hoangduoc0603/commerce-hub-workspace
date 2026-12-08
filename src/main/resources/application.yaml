@@ -39,6 +39,21 @@ spring:
       # Object mới (kể cả flyway_schema_history) thuộc workspace_owner (NOLOGIN), không thuộc workspace_migrator.
       - SET ROLE workspace_owner;
 
+  kafka:
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        enable.idempotence: true
+        spring.json.add.type.headers: false
+    template:
+      # Micrometer Observation cho mỗi lần send: span producer (con của span HTTP) và header traceparent trong record
+      # (N12, story 112); kèm timer spring.kafka.template có tag error. Mặc định false.
+      observation-enabled: true
+    admin:
+      auto-create: false
+
   # Problem Details luôn tiếng Anh (rest-api.md): bỏ qua Accept-Language, không thì Hibernate Validator dịch
   # message theo ngôn ngữ của client.
   web:

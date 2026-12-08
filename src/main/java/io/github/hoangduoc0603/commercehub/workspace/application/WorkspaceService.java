@@ -4,6 +4,8 @@ import io.github.hoangduoc0603.commercehub.workspace.application.port.out.Accoun
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.IdempotencyKeyRepository;
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.IdempotencyKeyRepository.StoredResponse;
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.IdGenerator;
+import io.github.hoangduoc0603.commercehub.workspace.application.port.out.MemberChanged;
+import io.github.hoangduoc0603.commercehub.workspace.application.port.out.MemberEventPublisher;
 import io.github.hoangduoc0603.commercehub.workspace.application.port.out.WorkspaceRepository;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Account;
 import io.github.hoangduoc0603.commercehub.workspace.domain.Member;
@@ -15,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -34,16 +37,18 @@ public class WorkspaceService {
     private final WorkspaceRepository workspaces;
     private final IdempotencyKeyRepository idempotencyKeys;
     private final IdGenerator ids;
+    private final MemberEventPublisher events;
     private final TransactionTemplate transaction;
 
     public WorkspaceService(AccountService accountService, AccountRepository accounts,
                             WorkspaceRepository workspaces, IdempotencyKeyRepository idempotencyKeys,
-                            IdGenerator ids, TransactionTemplate transaction) {
+                            IdGenerator ids, MemberEventPublisher events, TransactionTemplate transaction) {
         this.accountService = accountService;
         this.accounts = accounts;
         this.workspaces = workspaces;
         this.idempotencyKeys = idempotencyKeys;
         this.ids = ids;
+        this.events = events;
         this.transaction = transaction;
     }
 
@@ -77,6 +82,8 @@ public class WorkspaceService {
             Workspace workspace = new Workspace(workspaceId, name);
             Member owner = Member.owner(ids.next(), workspaceId, account.getId());
             workspaces.add(workspace, owner);
+            // Owner mới là một Member mới (G1-07). Replay của Idempotency-Key đã return ở trên: không phát lại.
+            events.publish(MemberChanged.of(ids.next(), Instant.now(), owner, account.getSubject()));
             MyWorkspace created = MyWorkspace.of(workspace, owner);
             if (idempotency != null) {
                 // Cùng transaction với Workspace: có cả hai hoặc không có gì (rest-api.md).
