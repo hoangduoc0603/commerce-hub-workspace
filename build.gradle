@@ -37,7 +37,7 @@ dependencies {
     // CVE-2026-93451). Nâng lên bản vá mới nhất cùng dòng, không nhảy dòng. Không thuộc BOM của Boot nên dùng constraint
     // của Gradle. Bỏ khi BOM kéo kafka-clients đã mang bản vá (kiểm bằng dependencyInsight).
     constraints {
-        runtimeOnly 'at.yawk.lz4:lz4-java:1.11.4'
+        runtimeOnly 'at.yawk.lz4:lz4-java:1.15.0'
         runtimeOnly 'org.xerial.snappy:snappy-java:1.1.10.12'
     }
 
