@@ -21,8 +21,10 @@ class RlsCatalogTests {
     // - account: Account tồn tại độc lập với mọi Workspace (GLOSSARY).
     // - flyway_schema_history: lịch sử migration, không có dữ liệu của nhà bán.
     // - idempotency_key: key của POST /v1/workspaces thuộc Account, vì lúc gửi chưa có Workspace (G1-04, rest-api.md).
+    // - member_outbox: relay gửi event của mọi Workspace trong một lần quét (case 5). Có RLS thì relay phải BYPASSRLS,
+    //   tức mở cả bảng member. Không endpoint nào đọc bảng này; workspace_id nằm trong payload.
     private static final List<String> GLOBAL_TABLES =
-            List.of("account", "flyway_schema_history", "idempotency_key");
+            List.of("account", "flyway_schema_history", "idempotency_key", "member_outbox");
 
     // PostgreSQL không giữ nguyên văn câu CREATE POLICY: pg_get_expr dựng lại chữ từ cây biểu thức đã phân tích, nên có
     // thêm ngoặc và ép kiểu. Nâng major PostgreSQL mà cách dựng đổi thì sửa hằng số này sau khi so lại ý nghĩa.

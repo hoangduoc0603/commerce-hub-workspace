@@ -1,5 +1,6 @@
 package io.github.hoangduoc0603.commercehub.workspace.adapter.in.scheduling;
 
+import io.github.hoangduoc0603.commercehub.workspace.adapter.out.messaging.MemberOutboxRelay;
 import io.github.hoangduoc0603.commercehub.workspace.application.IdempotencyKeyCleanup;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type;
@@ -17,9 +18,19 @@ import org.springframework.scheduling.annotation.Scheduled;
 class ScheduledJobs {
 
     private final IdempotencyKeyCleanup idempotencyKeyCleanup;
+    private final MemberOutboxRelay memberOutboxRelay;
 
-    ScheduledJobs(IdempotencyKeyCleanup idempotencyKeyCleanup) {
+    ScheduledJobs(IdempotencyKeyCleanup idempotencyKeyCleanup, MemberOutboxRelay memberOutboxRelay) {
         this.idempotencyKeyCleanup = idempotencyKeyCleanup;
+        this.memberOutboxRelay = memberOutboxRelay;
+    }
+
+    // Case 5: gửi MemberChanged từ outbox. fixedDelay (không fixedRate): lần sau bắt đầu 500 ms SAU khi lần trước xong,
+    // nên khi Kafka chết các lần quét không chồng lên nhau. Độ trễ thêm của event tối đa khoảng 500 ms. Mọi pod đều chạy,
+    // khóa advisory trong relay chọn một pod mỗi lần; pod kia chỉ tốn một câu SELECT.
+    @Scheduled(fixedDelay = 500)
+    void relayMemberOutbox() {
+        memberOutboxRelay.drain();
     }
 
     // Cron theo giờ đồng hồ (phút 0 mỗi giờ), không dùng fixedDelay: pod khởi động lại thường xuyên (deploy) thì

@@ -63,7 +63,7 @@ class MemberController {
 
     // Lệnh phát lại Member (story 28, chỉ Owner; Platform Admin hoãn, G1-07). Không body, không Idempotency-Key: gửi
     // lại lệnh chỉ phát thêm một lượt cùng version, vô hại.
-    // 202, không 200: event mới được xếp gửi sau commit, chưa có ack của broker; lỗi gửi chỉ nằm trong log.
+    // 202, không 200: event mới nằm trong outbox, relay gửi sau; response không chờ broker ack.
     @PostMapping("/v1/workspaces/{id}/members/replay")
     ResponseEntity<ReplayResponse> replay(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return members.replay(id, TokenIdentity.from(jwt).subject())

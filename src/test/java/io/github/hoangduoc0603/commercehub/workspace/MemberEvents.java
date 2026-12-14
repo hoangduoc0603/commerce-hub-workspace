@@ -43,9 +43,14 @@ final class MemberEvents {
     // Như trên, nhưng chờ tới khi có ít nhất atLeast record mang key. Cùng key thì cùng partition: thứ tự trong danh
     // sách là thứ tự gửi.
     List<ConsumerRecord<String, String>> await(String key, int atLeast) {
+        return await(key, atLeast, WAIT);
+    }
+
+    // Như trên, với thời gian chờ riêng (case 5: chờ sau khi broker nhận ghi lại).
+    List<ConsumerRecord<String, String>> await(String key, int atLeast, Duration wait) {
         try (Consumer<String, String> consumer = open()) {
             List<ConsumerRecord<String, String>> found = new ArrayList<>();
-            Instant deadline = Instant.now().plus(WAIT);
+            Instant deadline = Instant.now().plus(wait);
             while (found.size() < atLeast && Instant.now().isBefore(deadline)) {
                 pollInto(consumer, key, found);
             }

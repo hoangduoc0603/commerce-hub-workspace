@@ -189,7 +189,7 @@ class MemberChangedEventTests {
         assertThat((List<String>) JsonPath.read(changed, "$.warehouseScope.ids")).isEmpty();
     }
 
-    // Story 28: Owner phát lại trạng thái HIỆN TẠI của mọi Member, để vá event mất do dual-write (ADR-0005, ADR-0008).
+    // Story 28: Owner phát lại trạng thái HIỆN TẠI của mọi Member, để vá bản cũ trên topic (ADR-0005, ADR-0008).
     // Mỗi Member một event mới (eventId mới), cùng version đang có: consumer đã có bản đó thì bỏ qua, thiếu thì áp.
     @Test
     void F1_2a_ownerReplaysEveryMemberAtCurrentVersion() throws Exception {
@@ -204,7 +204,7 @@ class MemberChangedEventTests {
 
         MvcTestResult replayed = replay(workspaceId, owner);
 
-        // 202: đã đọc và xếp gửi sau commit, chưa chờ broker ack (lỗi gửi chỉ có trong log).
+        // 202: đã ghi outbox, relay gửi sau; response không chờ broker ack.
         assertThat(replayed).hasStatus(HttpStatus.ACCEPTED);
         assertThat(replayed).bodyJson().extractingPath("$.replayed").isEqualTo(2);
         List<ConsumerRecord<String, String>> ofOwner = events.await(MemberEvents.key(workspaceId, ownerAccount), 2);
@@ -235,7 +235,7 @@ class MemberChangedEventTests {
                 .extracting(MemberChangedEventTests::memberVersion).containsExactly(0L, 0L);
     }
 
-    // ADR-0005: dual-write SAU commit. Commit lỗi thì không có event ma: Member không tồn tại không được xuất hiện ở
+    // ADR-0005: dòng outbox rollback cùng Member. Commit lỗi thì không có event ma: Member không tồn tại không được xuất hiện ở
     // service khác. Ép lỗi ở đúng lúc commit, sau khi create() đã gọi publish(): INSERT member cuối cùng trùng khóa
     // chính (JPA chỉ INSERT lúc flush khi commit), cùng cách với WorkspaceApiTests.F1_1c_failedCreationLeavesNothingBehind.
     @Test
@@ -262,8 +262,8 @@ class MemberChangedEventTests {
                 MemberEvents.key(laterWorkspace, accountOf(later)));
     }
 
-    // Port chỉ dùng trong transaction (ADR-0005). @TransactionalEventListener mặc định BỎ event không báo khi không có
-    // transaction (fallbackExecution = false): gọi nhầm chỗ thì phải lỗi ngay, không phải mất event âm thầm.
+    // Port chỉ dùng trong transaction (ADR-0005). Không có transaction thì dòng outbox tự commit một mình, không gắn với
+    // thay đổi Member nào: gọi nhầm chỗ thì phải lỗi ngay.
     @Test
     void ADR0005_publishOutsideTransactionFails() {
         MemberChanged event = new MemberChanged(UUID.randomUUID(), Instant.now(), UUID.randomUUID(), UUID.randomUUID(),

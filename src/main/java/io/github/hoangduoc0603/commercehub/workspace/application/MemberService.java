@@ -105,12 +105,12 @@ public class MemberService {
         return changed;
     }
 
-    // Owner phát lại trạng thái hiện tại của mọi Member trong Workspace (story 28): vá event mất do dual-write
-    // (ADR-0005), hoặc bản cũ mà compaction giữ lại khi hai lần gửi cùng key đảo thứ tự (arc42 8.5). Mỗi Member một
+    // Owner phát lại trạng thái hiện tại của mọi Member trong Workspace (story 28): từ case 5 outbox không làm mất event
+    // nữa, lệnh này còn để vá bản cũ mà compaction giữ lại khi hai lần gửi cùng key đảo thứ tự (arc42 8.5). Mỗi Member một
     // event mới với version đang có: consumer đã có bản đó thì bỏ qua (version guard), thiếu thì áp.
     // Trả số Member đã xếp gửi; rỗng khi người gọi không phải Owner (cùng 404 như change).
     public Optional<Integer> replay(UUID workspaceId, String callerSubject) {
-        // Vẫn cần transaction dù chỉ đọc: event chỉ được gửi sau commit (KafkaMemberEventPublisher).
+        // Vẫn cần transaction dù chỉ đọc: publish() ghi dòng outbox, phải nằm trong transaction (OutboxMemberEventPublisher).
         Optional<Integer> replayed = transaction.execute(status -> accounts.findBySubject(callerSubject)
                 .flatMap(caller -> workspaces.findMember(workspaceId, caller.getId()))
                 .filter(Member::isOwner)
@@ -120,7 +120,7 @@ public class MemberService {
                     all.forEach(this::publish);
                     return all.size();
                 }));
-        // Tới đây đã commit và đã gọi send() cho từng event; broker ack sau.
+        // Tới đây dòng outbox đã commit; relay gửi lên Kafka sau (MemberOutboxRelay).
         replayed.ifPresent(count -> log.info("Member replay workspaceId={} members={}", workspaceId, count));
         return replayed;
     }

@@ -26,7 +26,8 @@ class MigrationPrivilegeTests {
                 select tablename || '=' || tableowner from pg_tables
                 where schemaname = 'public' order by tablename""").query(String.class).list();
         assertThat(owners).containsExactly("account=workspace_owner", "flyway_schema_history=workspace_owner",
-                "idempotency_key=workspace_owner", "member=workspace_owner", "member_role=workspace_owner",
+                "idempotency_key=workspace_owner", "member=workspace_owner", "member_outbox=workspace_owner",
+                "member_role=workspace_owner",
                 "workspace=workspace_owner");
     }
 
